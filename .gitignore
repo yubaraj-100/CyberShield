@@ -6,3 +6,5 @@ __pycache__/
 *.sqlite3
 .env
 instance/
+*.db-wal
+*.db-shm

@@ -1,21 +1,11 @@
-DROP TABLE IF EXISTS blocked_ips;
-DROP TABLE IF EXISTS breaker_events;
-DROP TABLE IF EXISTS breaker_settings;
-DROP TABLE IF EXISTS guard_events;
-DROP TABLE IF EXISTS finding_status_history;
-DROP TABLE IF EXISTS findings;
-DROP TABLE IF EXISTS scan_tool_results;
-DROP TABLE IF EXISTS scans;
-DROP TABLE IF EXISTS projects;
-
-CREATE TABLE projects (
+CREATE TABLE IF NOT EXISTS projects (
     id          INTEGER PRIMARY KEY,
     name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
     root_path   TEXT NOT NULL UNIQUE,
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
-CREATE TABLE scans (
+CREATE TABLE IF NOT EXISTS scans (
     id                     INTEGER PRIMARY KEY,
     project_id             INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     status                 TEXT NOT NULL DEFAULT 'queued'
@@ -26,9 +16,9 @@ CREATE TABLE scans (
     started_at             TEXT,
     finished_at            TEXT
 );
-CREATE INDEX idx_scans_project ON scans(project_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_scans_project ON scans(project_id, created_at);
 
-CREATE TABLE scan_tool_results (
+CREATE TABLE IF NOT EXISTS scan_tool_results (
     id           INTEGER PRIMARY KEY,
     scan_id      INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
     tool_name    TEXT NOT NULL,
@@ -40,7 +30,7 @@ CREATE TABLE scan_tool_results (
     UNIQUE (scan_id, tool_name)
 );
 
-CREATE TABLE findings (
+CREATE TABLE IF NOT EXISTS findings (
     id                 INTEGER PRIMARY KEY,
     scan_id            INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
     tool_result_id     INTEGER NOT NULL REFERENCES scan_tool_results(id) ON DELETE CASCADE,
@@ -58,22 +48,22 @@ CREATE TABLE findings (
     recommendation     TEXT,
     created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
-CREATE INDEX idx_findings_scan        ON findings(scan_id);
-CREATE INDEX idx_findings_severity    ON findings(scan_id, severity);
-CREATE INDEX idx_findings_fingerprint ON findings(fingerprint);
+CREATE INDEX IF NOT EXISTS idx_findings_scan        ON findings(scan_id);
+CREATE INDEX IF NOT EXISTS idx_findings_severity    ON findings(scan_id, severity);
+CREATE INDEX IF NOT EXISTS idx_findings_fingerprint ON findings(fingerprint);
 
-CREATE TABLE finding_status_history (
+CREATE TABLE IF NOT EXISTS finding_status_history (
     id         INTEGER PRIMARY KEY,
     finding_id INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
     status     TEXT NOT NULL CHECK (status IN ('open','in_progress','resolved','accepted_risk')),
     note       TEXT,
     changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
-CREATE INDEX idx_status_finding ON finding_status_history(finding_id, changed_at);
+CREATE INDEX IF NOT EXISTS idx_status_finding ON finding_status_history(finding_id, changed_at);
 
-CREATE TABLE guard_events (
+CREATE TABLE IF NOT EXISTS guard_events (
     id          INTEGER PRIMARY KEY,
-    project_id  INTEGER  REFERENCES projects(id) ON DELETE CASCADE,
+    project_id  INTEGER REFERENCES projects(id) ON DELETE CASCADE,
     occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     event_type  TEXT NOT NULL,
     action      TEXT NOT NULL CHECK (action IN ('logged','blocked')),
@@ -83,9 +73,9 @@ CREATE TABLE guard_events (
     rule_id     TEXT,
     detail      TEXT
 );
-CREATE INDEX idx_guard_events_time ON guard_events(project_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_guard_events_time ON guard_events(project_id, occurred_at);
 
-CREATE TABLE breaker_settings (
+CREATE TABLE IF NOT EXISTS breaker_settings (
     id                   INTEGER PRIMARY KEY,
     project_id           INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
     enabled              INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
@@ -103,7 +93,7 @@ CREATE TABLE breaker_settings (
     state_changed_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
-CREATE TABLE breaker_events (
+CREATE TABLE IF NOT EXISTS breaker_events (
     id          INTEGER PRIMARY KEY,
     project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -113,9 +103,9 @@ CREATE TABLE breaker_events (
     top_sources TEXT,
     cooldown_s  INTEGER
 );
-CREATE INDEX idx_breaker_events_time ON breaker_events(project_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_breaker_events_time ON breaker_events(project_id, occurred_at);
 
-CREATE TABLE blocked_ips (
+CREATE TABLE IF NOT EXISTS blocked_ips (
     id         INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     ip         TEXT NOT NULL,
@@ -123,4 +113,4 @@ CREATE TABLE blocked_ips (
     blocked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     expires_at TEXT NOT NULL
 );
-CREATE INDEX idx_blocked_ips_lookup ON blocked_ips(project_id, ip, expires_at);
+CREATE INDEX IF NOT EXISTS idx_blocked_ips_lookup ON blocked_ips(project_id, ip, expires_at);
