@@ -1,84 +1,93 @@
+"""Scan orchestration: runs scanners, stores results, decides the final status."""
+import logging
+import sqlite3
 import time
+
 from db import get_db_connection
 from scanner import run_bandit, run_pip_audit
 
-def execute_scan(scan_id: int, project_id: int, target_path: str):
-    """Orchestrates security tools execution and persists results to SQLite."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    # Update scan status to running
-    cursor.execute(
-        "UPDATE scans SET status = ?, started_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
-        ("running", scan_id)
-    )
-    conn.commit()
-    
-    tools = [
-        ("bandit", lambda: run_bandit(target_path)),
-        ("pip-audit", lambda: run_pip_audit(target_path))
-    ]
-    
-    files_scanned = 0
-    has_errors = False
+logger = logging.getLogger("cybershield")
 
-    for tool_name, tool_func in tools:
-        started_at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-        res = tool_func()
-        finished_at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-        
-        state = res.get("state", "failed")
-        message = res.get("message")
-        
-        if state == "failed":
-            has_errors = True
-            
-        # Insert tool result record
-        cursor.execute(
-            """INSERT INTO scan_tool_results 
-               (scan_id, tool_name, state, message, started_at, finished_at) 
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (scan_id, tool_name, state, message, started_at, finished_at)
+# (name stored in the database, function). Tests can replace this list.
+TOOLS = (("bandit", run_bandit), ("pip-audit", run_pip_audit))
+
+
+def _now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _final_status(states):
+    """No successful tool = nothing was checked = failed, never 'clean'."""
+    if "succeeded" not in states:
+        return "failed"
+    if "failed" in states:
+        return "completed_with_errors"
+    return "completed"
+
+
+def _mark(conn, scan_id, status, files_scanned=0):
+    with conn:
+        conn.execute(
+            "UPDATE scans SET status = ?, files_scanned = ?, finished_at = ? WHERE id = ?",
+            (status, files_scanned, _now(), scan_id),
         )
-        tool_result_id = cursor.lastrowid
-        
-        # If tool succeeded and returned findings data, store them
-        if state == "succeeded" and "data" in res:
-            data = res["data"]
-            # Example parsing for Bandit output format
-            if tool_name == "bandit" and isinstance(data, dict):
-                results = data.get("results", [])
-                files_scanned += len(results)
-                for item in results:
-                    cursor.execute(
-                        """INSERT INTO findings 
-                           (scan_id, tool_result_id, fingerprint, category, title, severity, verification, file_path, line_number, rule_id, description, recommendation)
+
+
+def execute_scan(scan_id, project_id, target_path):
+    """Run every tool, save the results, and set the final scan status."""
+    conn = get_db_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE scans SET status = ?, started_at = ? WHERE id = ?",
+                ("running", _now(), scan_id),
+            )
+
+        states = []
+        files_scanned = 0
+        for tool_name, tool_func in TOOLS:
+            started = _now()
+            try:
+                result = tool_func(target_path)
+            except Exception as error:  # a crashed scanner is a FAILED scanner
+                logger.exception("Scanner %s crashed", tool_name)
+                result = {"state": "failed", "message": f"Unexpected error: {error.__class__.__name__}"}
+            finished = _now()
+
+            state = result.get("state")
+            if state not in ("succeeded", "skipped", "failed"):
+                state = "failed"
+            states.append(state)
+            files_scanned += int(result.get("files_scanned") or 0)
+
+            # One transaction per tool: the tool row and its findings are saved together or not at all.
+            with conn:
+                cursor = conn.execute(
+                    """INSERT INTO scan_tool_results
+                       (scan_id, tool_name, tool_version, state, message, started_at, finished_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (scan_id, tool_name, result.get("version"), state,
+                     result.get("message"), started, finished),
+                )
+                tool_result_id = cursor.lastrowid
+                for f in result.get("findings", []):
+                    conn.execute(
+                        """INSERT INTO findings
+                           (scan_id, tool_result_id, fingerprint, category, title, severity,
+                            verification, file_path, line_number, rule_id, description, recommendation)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            scan_id,
-                            tool_result_id,
-                            item.get("issue_cwe", "UNKNOWN") + ":" + item.get("filename", "") + ":" + str(item.get("line_number", 0)),
-                            "code",
-                            item.get("test_name", "Bandit Finding"),
-                            item.get("issue_severity", "medium").lower(),
-                            "suspected",
-                            item.get("filename"),
-                            item.get("line_number"),
-                            item.get("test_id"),
-                            item.get("issue_text"),
-                            item.get("more_info")
-                        )
+                        (scan_id, tool_result_id, f["fingerprint"], f["category"], f["title"],
+                         f["severity"], f["verification"], f.get("file_path"), f.get("line_number"),
+                         f.get("rule_id"), f.get("description"), f.get("recommendation")),
                     )
 
-    conn.commit()
-    
-    # Finalize scan status
-    final_status = "completed_with_errors" if has_errors else "completed"
-    cursor.execute(
-        """UPDATE scans 
-           SET status = ?, files_scanned = ?, finished_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') 
-           WHERE id = ?""",
-        (final_status, files_scanned, scan_id)
-    )
-    conn.commit()
-    conn.close()
+        _mark(conn, scan_id, _final_status(states), files_scanned)
+    except Exception:
+        logger.exception("Scan %s failed", scan_id)
+        try:
+            _mark(conn, scan_id, "failed")
+        except sqlite3.Error:
+            logger.exception("Could not mark scan %s as failed", scan_id)
+        raise
+    finally:
+        conn.close()

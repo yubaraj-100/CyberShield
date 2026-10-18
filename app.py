@@ -133,7 +133,7 @@ def start_scan(project_id):
 
     row = conn.execute("SELECT status FROM scans WHERE id = ?", (scan_id,)).fetchone()
     status = row["status"] if row else "unknown"
-    return jsonify({"scan_id": scan_id, "status": status}), (500 if status == "failed" else 200)
+    return jsonify({"scan_id": scan_id, "status": status}), 200
 
 
 @app.route("/api/scans/<int:scan_id>/findings", methods=["GET"])
