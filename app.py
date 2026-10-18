@@ -7,6 +7,7 @@ from flask import Flask, g, jsonify, request
 
 from db import get_db_connection, init_db
 from engine import execute_scan
+from pathsafe import PathNotAllowed, validate_project_path
 
 logger = logging.getLogger("cybershield")
 
@@ -85,12 +86,17 @@ def create_project():
     if len(name) > 100:
         return jsonify({"error": "'name' must be 100 characters or fewer"}), 400
 
+    try:
+        safe_path = str(validate_project_path(root_path))
+    except PathNotAllowed as error:
+        return jsonify({"error": str(error)}), 400
+
     conn = get_db()
     try:
         with conn:
             cursor = conn.execute(
                 "INSERT INTO projects (name, root_path) VALUES (?, ?)",
-                (name, root_path.strip()),
+                (name, safe_path),
             )
         project_id = cursor.lastrowid
     except sqlite3.IntegrityError:
@@ -99,7 +105,7 @@ def create_project():
         logger.exception("Could not create project")
         return jsonify({"error": "Internal database error"}), 500
 
-    return jsonify({"id": project_id, "name": name, "root_path": root_path.strip()}), 201
+    return jsonify({"id": project_id, "name": name, "root_path": safe_path}), 201
 
 
 @app.route("/api/projects/<int:project_id>/scans", methods=["POST"])
@@ -111,6 +117,12 @@ def start_scan(project_id):
     ).fetchone()
     if project is None:
         return jsonify({"error": "Project not found"}), 404
+
+    # The folder may have changed since registration, so check it again.
+    try:
+        safe_path = str(validate_project_path(project["root_path"]))
+    except PathNotAllowed as error:
+        return jsonify({"error": f"Project folder is no longer valid: {error}"}), 400
 
     try:
         with conn:
@@ -125,7 +137,7 @@ def start_scan(project_id):
 
     # The scan runs on its own connections, after our write is committed.
     try:
-        execute_scan(scan_id, project_id, project["root_path"])
+        execute_scan(scan_id, project_id, safe_path)
     except Exception:  # reported as a FAILURE, never as success
         logger.exception("Scan %s crashed", scan_id)
         return jsonify({"scan_id": scan_id, "status": "failed",

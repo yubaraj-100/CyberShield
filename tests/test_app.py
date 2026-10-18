@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 import db
@@ -12,6 +14,10 @@ def client():
         yield client
 
 
+def _register(client, name, path):
+    return client.post("/api/projects", json={"name": name, "root_path": str(path)})
+
+
 def test_health_check(client):
     response = client.get("/health")
     assert response.status_code == 200
@@ -19,10 +25,7 @@ def test_health_check(client):
 
 
 def test_project_and_scan_workflow(client, sample_project):
-    res = client.post("/api/projects", json={
-        "name": "API Test Project",
-        "root_path": str(sample_project),
-    })
+    res = _register(client, "API Test Project", sample_project)
     assert res.status_code == 201
     project_id = res.get_json()["id"]
 
@@ -36,15 +39,26 @@ def test_project_and_scan_workflow(client, sample_project):
     assert len(findings_res.get_json()["findings"]) >= 1
 
 
-def test_scan_of_missing_folder_reports_failed(client, tmp_path):
-    res = client.post("/api/projects", json={
-        "name": "Missing",
-        "root_path": str(tmp_path / "does_not_exist"),
-    })
-    project_id = res.get_json()["id"]
-    scan_res = client.post(f"/api/projects/{project_id}/scans")
-    assert scan_res.status_code == 200
-    assert scan_res.get_json()["status"] == "failed"
+def test_registering_missing_folder_is_rejected(client, tmp_path):
+    res = _register(client, "Missing", tmp_path / "does_not_exist")
+    assert res.status_code == 400
+
+
+def test_registering_system_folder_is_rejected(client):
+    system = os.environ.get("SystemRoot") or "/etc"
+    res = _register(client, "System", system)
+    assert res.status_code == 400
+
+
+def test_scan_is_refused_if_folder_deleted_after_registration(client, tmp_path):
+    folder = tmp_path / "soon_gone"
+    folder.mkdir()
+    res = _register(client, "Soon gone", folder)
+    assert res.status_code == 201
+    folder.rmdir()
+
+    scan_res = client.post(f"/api/projects/{res.get_json()['id']}/scans")
+    assert scan_res.status_code == 400
 
 
 def test_guard_logging_writes_event(client):
