@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS breaker_settings (
     id                   INTEGER PRIMARY KEY,
     project_id           INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
     enabled              INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
+    mode                 TEXT NOT NULL DEFAULT 'detect' CHECK (mode IN ('detect','block')),
+    allowlist            TEXT NOT NULL DEFAULT '[]',
     ip_limit_requests    INTEGER NOT NULL DEFAULT 100 CHECK (ip_limit_requests > 0),
     ip_limit_window_s    INTEGER NOT NULL DEFAULT 10  CHECK (ip_limit_window_s > 0),
     ip_block_s           INTEGER NOT NULL DEFAULT 300 CHECK (ip_block_s > 0),

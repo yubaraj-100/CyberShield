@@ -23,6 +23,20 @@ def get_db_connection(db_path=None):
     return conn
 
 
+def _ensure_columns(conn):
+    """Add newer columns to an existing CyberShield database without deleting data."""
+    existing = {
+        row["name"] for row in conn.execute("PRAGMA table_info(breaker_settings)")
+    }
+    additions = {
+        "mode": "TEXT NOT NULL DEFAULT 'detect' CHECK (mode IN ('detect','block'))",
+        "allowlist": "TEXT NOT NULL DEFAULT '[]'",
+    }
+    for name, definition in additions.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE breaker_settings ADD COLUMN {name} {definition}")
+
+
 def init_db(db_path=None):
     """Create the tables from schema.sql and switch the file to WAL mode (once)."""
     conn = get_db_connection(db_path)
@@ -32,6 +46,7 @@ def init_db(db_path=None):
             raise RuntimeError(f"Could not enable WAL mode (got: {mode})")
         with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
             conn.executescript(f.read())
+        _ensure_columns(conn)
         conn.commit()
     finally:
         conn.close()
