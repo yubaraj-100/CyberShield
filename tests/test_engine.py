@@ -39,7 +39,11 @@ def test_scan_of_sample_project_completes_and_saves_findings(sample_project):
 
     tools = {r["tool_name"]: r["state"] for r in _read(
         "SELECT tool_name, state FROM scan_tool_results WHERE scan_id = ?", (scan_id,))}
-    assert tools == {"bandit": "succeeded", "pip-audit": "skipped"}
+    assert tools == {
+        "bandit": "succeeded",
+        "detect-secrets": "succeeded",
+        "pip-audit": "skipped",
+    }
 
     findings = _read("SELECT * FROM findings WHERE scan_id = ?", (scan_id,))
     assert len(findings) >= 1

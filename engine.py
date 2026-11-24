@@ -5,11 +5,16 @@ import time
 
 from db import get_db_connection
 from scanner import run_bandit, run_pip_audit
+from secrets_scanner import run_secrets
 
 logger = logging.getLogger("cybershield")
 
 # (name stored in the database, function). Tests can replace this list.
-TOOLS = (("bandit", run_bandit), ("pip-audit", run_pip_audit))
+TOOLS = (
+    ("bandit", run_bandit),
+    ("detect-secrets", run_secrets),
+    ("pip-audit", run_pip_audit),
+)
 
 
 def _now():
@@ -45,6 +50,7 @@ def execute_scan(scan_id, project_id, target_path):
 
         states = []
         files_scanned = 0
+        seen_fingerprints = set()  # duplicate handling: one row per finding per scan
         for tool_name, tool_func in TOOLS:
             started = _now()
             try:
@@ -71,14 +77,20 @@ def execute_scan(scan_id, project_id, target_path):
                 )
                 tool_result_id = cursor.lastrowid
                 for f in result.get("findings", []):
+                    fingerprint = f["fingerprint"]
+                    if fingerprint in seen_fingerprints:
+                        continue
+                    seen_fingerprints.add(fingerprint)
                     conn.execute(
                         """INSERT INTO findings
                            (scan_id, tool_result_id, fingerprint, category, title, severity,
-                            verification, file_path, line_number, rule_id, description, recommendation)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (scan_id, tool_result_id, f["fingerprint"], f["category"], f["title"],
+                            verification, file_path, line_number, rule_id, description,
+                            evidence_redacted, impact, recommendation)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (scan_id, tool_result_id, fingerprint, f["category"], f["title"],
                          f["severity"], f["verification"], f.get("file_path"), f.get("line_number"),
-                         f.get("rule_id"), f.get("description"), f.get("recommendation")),
+                         f.get("rule_id"), f.get("description"), f.get("evidence_redacted"),
+                         f.get("impact"), f.get("recommendation")),
                     )
 
         _mark(conn, scan_id, _final_status(states), files_scanned)

@@ -12,13 +12,11 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from file_discovery import SKIP_DIRS, ProjectTooLarge, check_limits
+
 BASE_DIR = Path(__file__).resolve().parent
 BANDIT_TIMEOUT_S = 120
 MAX_FINDINGS = 5000  # protects the database from a huge or hostile result
-SKIP_DIRS = (
-    ".git", ".venv", "venv", "env", "node_modules", "dist", "build",
-    "__pycache__", ".tox", ".mypy_cache", ".pytest_cache",
-)
 SEVERITY_MAP = {"LOW": "low", "MEDIUM": "medium", "HIGH": "high"}
 
 
@@ -88,8 +86,10 @@ def _normalize_bandit_item(item, root):
 def run_bandit(target_path):
     """Run Bandit read-only against a folder and return normalized findings."""
     root = Path(target_path)
-    if not root.is_dir():
-        return _result("failed", "Project folder does not exist or is not a folder.")
+    try:
+        check_limits(root)
+    except ProjectTooLarge as error:
+        return _result("failed", f"Scan skipped for safety: {error}")
     if importlib.util.find_spec("bandit") is None:
         return _result("skipped", "Bandit is not installed in this environment.")
 
