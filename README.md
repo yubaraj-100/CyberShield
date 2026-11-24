@@ -25,7 +25,8 @@ paid service is needed, and the dashboard listens on `127.0.0.1` only.
 - Offline Flask dashboard with Jinja templates, local CSS and CSRF-protected forms
 - Guard reverse proxy (aiohttp) with detection rules, per-IP rate limiting, security headers
 - Two-level Shield Breaker with automatic half-open recovery, manual trip/reset and allowlist
-- 69 passing tests + 1 intentional skip (the live dependency scan)
+- 70 passing tests + 1 intentional skip (the live dependency scan)
+- End-to-end verified with real processes: 36 Guard checks and 13 Audit checks passed
 
 ---
 

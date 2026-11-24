@@ -141,3 +141,19 @@ def test_in_progress_requests_are_not_cancelled(guarded):
     assert guarded._active == 1
     guarded.note_connection_end()
     assert guarded._active == 0
+
+
+def test_open_site_beats_an_existing_ip_block(guarded):
+    """A tripped breaker must show 503 even to an IP already serving a 429."""
+    for _ in range(3):
+        guarded.evaluate("10.0.0.7", [])
+    assert guarded.evaluate("10.0.0.7", [])["decision"] == "rate_limited"
+    assert guarded.is_ip_blocked("10.0.0.7")
+
+    guarded.trip("manual trip while an IP is blocked", manual=True)
+    result = guarded.evaluate("10.0.0.7", [])
+    assert result["decision"] == "site_open"
+    assert result["retry_after"] == 10
+
+    guarded.reset()
+    assert guarded.evaluate("10.0.0.7", [])["decision"] == "rate_limited"

@@ -332,6 +332,20 @@ class ShieldBreaker:
         current = self.clock() if now is None else now
         reasons = []
         self.prune_blocks()
+        self._maybe_half_open()
+        settings = self.settings()
+        state = settings["state"]
+
+        # A closed site wins over per-IP penalties. When the breaker is open
+        # nobody is served, including an IP that is still in its own cool-down,
+        # so every new request gets the clear 503 page.
+        if state == "open":
+            return {
+                "decision": "site_open",
+                "reasons": ["Shield Breaker is open while the site cools down."],
+                "retry_after": int(settings["current_cooldown_s"]),
+            }
+
         if self.is_ip_blocked(ip):
             return {
                 "decision": "rate_limited",
@@ -339,14 +353,6 @@ class ShieldBreaker:
                 "retry_after": max(1, int(settings["ip_block_s"])),
             }
 
-        self._maybe_half_open()
-        state = self.settings()["state"]
-        if state == "open":
-            return {
-                "decision": "site_open",
-                "reasons": ["Shield Breaker is open while the site cools down."],
-                "retry_after": int(self.settings()["current_cooldown_s"]),
-            }
         if state == "half_open":
             with self._lock:
                 if self._probes_used >= HALF_OPEN_PROBES:
