@@ -76,7 +76,10 @@ def project(project_id):
     form = ScanForm()
     if form.validate_on_submit():
         try:
-            result = start_scan(conn, project_id)
+            result = start_scan(
+                conn, project_id,
+                network_checks_allowed=bool(form.allow_network.data),
+            )
             flash(f"Scan #{result['scan_id']} finished with status: {result['status']}.", "info")
             return redirect(url_for("dashboard.scan", scan_id=result["scan_id"]))
         except ServiceError as error:

@@ -48,13 +48,22 @@ def execute_scan(scan_id, project_id, target_path):
                 ("running", _now(), scan_id),
             )
 
+        scan_row = conn.execute(
+            "SELECT network_checks_allowed FROM scans WHERE id = ?", (scan_id,)
+        ).fetchone()
+        options = {
+            "network_checks_allowed": bool(
+                scan_row["network_checks_allowed"] if scan_row else 0
+            )
+        }
+
         states = []
         files_scanned = 0
         seen_fingerprints = set()  # duplicate handling: one row per finding per scan
         for tool_name, tool_func in TOOLS:
             started = _now()
             try:
-                result = tool_func(target_path)
+                result = tool_func(target_path, options)
             except Exception as error:  # a crashed scanner is a FAILED scanner
                 logger.exception("Scanner %s crashed", tool_name)
                 result = {"state": "failed", "message": f"Unexpected error: {error.__class__.__name__}"}

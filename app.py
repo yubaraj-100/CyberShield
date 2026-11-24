@@ -91,8 +91,12 @@ def create_project():
 @app.route("/api/projects/<int:project_id>/scans", methods=["POST"])
 def api_start_scan(project_id):
     """Trigger a new security scan for a project."""
+    data = request.get_json(silent=True) or {}
     try:
-        result = start_scan(get_db(), project_id)
+        result = start_scan(
+            get_db(), project_id,
+            network_checks_allowed=bool(data.get("network_checks_allowed", False)),
+        )
     except ServiceError as error:
         return jsonify({"error": str(error)}), error.status_code
     status_code = 500 if result["status"] == "failed" else 200

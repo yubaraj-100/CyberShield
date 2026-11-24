@@ -63,7 +63,7 @@ def register_project(conn, name, root_path):
     return {"id": cursor.lastrowid, "name": name, "root_path": safe_path}
 
 
-def start_scan(conn, project_id):
+def start_scan(conn, project_id, network_checks_allowed=False):
     """Create and run one scan. A crashed scanner is reported, never hidden."""
     project = conn.execute(
         "SELECT root_path FROM projects WHERE id = ?", (project_id,)
@@ -79,8 +79,9 @@ def start_scan(conn, project_id):
     try:
         with conn:
             cursor = conn.execute(
-                "INSERT INTO scans (project_id, status) VALUES (?, ?)",
-                (project_id, "queued"),
+                "INSERT INTO scans (project_id, status, network_checks_allowed) "
+                "VALUES (?, ?, ?)",
+                (project_id, "queued", 1 if network_checks_allowed else 0),
             )
         scan_id = cursor.lastrowid
     except sqlite3.Error as error:

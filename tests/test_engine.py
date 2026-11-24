@@ -59,7 +59,7 @@ def test_scan_of_missing_folder_is_failed_not_completed(tmp_path):
 
 
 def test_crashing_scanner_is_recorded_as_failed(sample_project, monkeypatch):
-    def boom(path):
+    def boom(path, options=None):
         raise RuntimeError("scanner exploded")
 
     monkeypatch.setattr(engine, "TOOLS", (("bandit", boom), ("pip-audit", run_pip_audit)))

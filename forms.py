@@ -1,6 +1,6 @@
 """Flask-WTF forms. Every browser form is CSRF-protected."""
 from flask_wtf import FlaskForm
-from wtforms import SelectField, StringField, SubmitField, TextAreaField
+from wtforms import BooleanField, SelectField, StringField, SubmitField, TextAreaField
 from wtforms.validators import DataRequired, Length, Optional
 
 
@@ -11,6 +11,7 @@ class ProjectForm(FlaskForm):
 
 
 class ScanForm(FlaskForm):
+    allow_network = BooleanField("Allow opt-in network checks (dependency scan)")
     submit = SubmitField("Start security scan")
 
 

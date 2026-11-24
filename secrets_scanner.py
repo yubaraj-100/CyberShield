@@ -93,7 +93,7 @@ def hashlib_safe_suffix(hashed):
     return hashlib.sha256(hashed.encode("utf-8")).hexdigest()[:8]
 
 
-def run_secrets(target_path):
+def run_secrets(target_path, options=None):
     """Scan a project folder for hardcoded credentials with no network access."""
     root = Path(target_path)
     try:

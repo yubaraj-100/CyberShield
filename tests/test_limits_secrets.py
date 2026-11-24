@@ -78,7 +78,7 @@ def test_scan_deduplicates_findings_and_persists_redacted_evidence(tmp_path, mon
     secret = "AKIA1234567890ABCDEF"
     (tmp_path / "config.py").write_text(f'key = "{secret}"\n', encoding="utf-8")
 
-    def fake_finding(_path):
+    def fake_finding(_path, _options=None):
         return {
             "state": "succeeded",
             "message": None,

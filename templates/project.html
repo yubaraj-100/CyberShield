@@ -11,8 +11,11 @@
   <form method="post" class="inline-form">
     {{ form.hidden_tag() }}
     {{ form.submit(class="button") }}
-    <span class="muted">Scans are read-only: your code is never executed or changed.</span>
+    <label class="checkbox-label">
+      {{ form.allow_network() }} {{ form.allow_network.label.text }}
+    </label>
   </form>
+  <p class="muted">Scans are read-only: your code is never executed or changed. Network checks are off unless you tick the box.</p>
 </section>
 
 <section class="panel">

@@ -83,7 +83,7 @@ def _normalize_bandit_item(item, root):
     }
 
 
-def run_bandit(target_path):
+def run_bandit(target_path, options=None):
     """Run Bandit read-only against a folder and return normalized findings."""
     root = Path(target_path)
     try:
@@ -153,10 +153,112 @@ def run_bandit(target_path):
     return _result("succeeded", " ".join(notes) or None, bandit_version, findings, files_scanned)
 
 
-def run_pip_audit(target_path):
-    """Dependency scanning is OFF until pip-audit's safe options are verified."""
-    return _result(
-        "skipped",
-        "Dependency scanning is not enabled yet (safe pip-audit options still to be verified).",
-        _package_version("pip-audit"),
-    )
+PIP_AUDIT_TIMEOUT_S = 120
+
+
+def _normalize_pip_audit_vuln(dependency, vuln):
+    """Build a finding without storing any source code or secret material."""
+    name = str(dependency.get("name") or "unknown package")
+    version = str(dependency.get("version") or "unknown")
+    advisory = str(vuln.get("id") or "UNKNOWN")
+    rel_path = "requirements.txt"
+    description = str(vuln.get("description") or "Known vulnerability in this dependency.")
+    fixes = vuln.get("fix_versions") or []
+    fix_text = f" Upgrade to {fixes[0]}." if fixes else ""
+    return {
+        "fingerprint": _fingerprint(f"pip-audit:{advisory}", f"{name}=={version}", None),
+        "category": "dependency",
+        "title": f"Vulnerable dependency: {name} {version}",
+        "severity": "medium",  # pip-audit does not provide a severity score
+        "verification": "suspected",
+        "file_path": rel_path,
+        "line_number": None,
+        "rule_id": advisory,
+        "description": description[:1000] + fix_text,
+        "evidence_redacted": f"{name}=={version} / {advisory}",
+        "recommendation": (
+            f"Review advisory {advisory} and upgrade {name} to a fixed version."
+        ),
+    }
+
+
+def run_pip_audit(target_path, options=None):
+    """Opt-in dependency scan. Verified safe options: never installs or resolves."""
+    if not options or not options.get("network_checks_allowed"):
+        return _result(
+            "skipped",
+            "Dependency scanning is opt-in and needs internet access. "
+            "Enable it only for projects you trust.",
+            _package_version("pip-audit"),
+        )
+    if importlib.util.find_spec("pip_audit") is None:
+        return _result("skipped", "pip-audit is not installed in this environment.")
+
+    root = Path(target_path)
+    try:
+        check_limits(root)
+    except ProjectTooLarge as error:
+        return _result("failed", f"Scan skipped for safety: {error}")
+    requirements = root / "requirements.txt"
+    if not requirements.is_file():
+        return _result(
+            "skipped",
+            "No requirements.txt found in the project root.",
+            _package_version("pip-audit"),
+        )
+
+    tool_version = _package_version("pip-audit")
+    command = [
+        sys.executable, "-m", "pip_audit",
+        "-r", str(requirements),
+        "--disable-pip",  # VERIFIED: do not use pip to install anything
+        "--no-deps",      # VERIFIED: no dependency resolution
+        "-f", "json",
+        "--progress-spinner", "off",
+        "--timeout", "10",
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=PIP_AUDIT_TIMEOUT_S,
+            stdin=subprocess.DEVNULL,
+            cwd=str(BASE_DIR),
+        )
+    except subprocess.TimeoutExpired:
+        return _result("failed", f"pip-audit timed out after {PIP_AUDIT_TIMEOUT_S} seconds.", tool_version)
+    except OSError as error:
+        return _result("failed", f"pip-audit could not be started ({error.__class__.__name__}).", tool_version)
+
+    # pip-audit exits 0 when clean and 1 when it reports vulnerabilities.
+    if completed.returncode not in (0, 1):
+        return _result("failed", "pip-audit failed: " + completed.stderr.strip()[:500], tool_version)
+
+    try:
+        data = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        return _result("failed", "pip-audit output could not be read as JSON.", tool_version)
+    if not isinstance(data, dict) or not isinstance(data.get("dependencies"), list):
+        return _result("failed", "pip-audit output had an unexpected format.", tool_version)
+
+    findings = []
+    for dependency in data["dependencies"]:
+        if not isinstance(dependency, dict):
+            continue
+        vulns = dependency.get("vulns") or []
+        if not isinstance(vulns, list):
+            continue
+        for vuln in vulns:
+            if not isinstance(vuln, dict):
+                continue
+            findings.append(_normalize_pip_audit_vuln(dependency, vuln))
+            if len(findings) >= MAX_FINDINGS:
+                break
+        if len(findings) >= MAX_FINDINGS:
+            break
+
+    notes = []
+    if len(findings) >= MAX_FINDINGS:
+        notes.append(f"Result list was cut at {MAX_FINDINGS} findings.")
+    return _result("succeeded", " ".join(notes) or None, tool_version, findings, 1)
