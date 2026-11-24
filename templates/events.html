@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Guard events · CyberShield{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Guard events</h1>
+  <p class="muted">Every logged request and block. Paths only: no query strings, bodies, cookies or secrets.</p>
+  {% if events %}
+  <table>
+    <thead><tr><th>When</th><th>Project</th><th>Type</th><th>Action</th><th>Source IP</th><th>Method</th><th>Path</th></tr></thead>
+    <tbody>
+      {% for e in events %}
+      <tr>
+        <td class="muted">{{ e.occurred_at }}</td>
+        <td>{{ e.project_name or '—' }}</td>
+        <td>{{ e.event_type }}</td>
+        <td><span class="badge badge-{{ e.action }}">{{ e.action }}</span></td>
+        <td>{{ e.source_ip or '—' }}</td>
+        <td>{{ e.method or '—' }}</td>
+        <td class="path">{{ e.path or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No events recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

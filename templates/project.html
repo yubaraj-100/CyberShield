@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ project.name }} · CyberShield{% endblock %}
+{% block content %}
+<section class="panel">
+  <p class="muted"><a href="{{ url_for('dashboard.projects') }}">Projects</a> / {{ project.name }}</p>
+  <h1>{{ project.name }}</h1>
+  <dl class="details">
+    <dt>Folder</dt><dd class="path">{{ project.root_path }}</dd>
+    <dt>Registered</dt><dd>{{ project.created_at }}</dd>
+  </dl>
+  <form method="post" class="inline-form">
+    {{ form.hidden_tag() }}
+    {{ form.submit(class="button") }}
+    <span class="muted">Scans are read-only: your code is never executed or changed.</span>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Scan history</h2>
+  {% if scans %}
+  <table>
+    <thead><tr><th>Scan</th><th>Status</th><th>Files</th><th>Started</th><th>Finished</th></tr></thead>
+    <tbody>
+      {% for s in scans %}
+      <tr>
+        <td><a href="{{ url_for('dashboard.scan', scan_id=s.id) }}">#{{ s.id }}</a></td>
+        <td><span class="badge badge-{{ s.status }}">{{ s.status }}</span></td>
+        <td>{{ s.files_scanned }}</td>
+        <td class="muted">{{ s.started_at or '—' }}</td>
+        <td class="muted">{{ s.finished_at or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No scans yet for this project.</p>
+  {% endif %}
+</section>
+{% endblock %}

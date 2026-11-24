@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Projects · CyberShield{% endblock %}
+{% block content %}
+<section class="panel">
+  <h2>Add a project</h2>
+  <p class="muted">Only projects you own or are allowed to scan. Use the full path of a folder on this computer.</p>
+  <form method="post" class="form-grid">
+    {{ form.hidden_tag() }}
+    <label>
+      {{ form.name.label }}
+      {{ form.name(size=40) }}
+      {% for error in form.name.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    <label class="wide">
+      {{ form.root_path.label }}
+      {{ form.root_path(size=70, placeholder="C:\\Projects\\my_app") }}
+      {% for error in form.root_path.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    <div class="wide">{{ form.submit(class="button") }}</div>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Registered projects</h2>
+  {% if projects %}
+  <table>
+    <thead><tr><th>Name</th><th>Folder</th><th>Scans</th><th>Added</th></tr></thead>
+    <tbody>
+      {% for p in projects %}
+      <tr>
+        <td><a href="{{ url_for('dashboard.project', project_id=p.id) }}">{{ p.name }}</a></td>
+        <td class="path">{{ p.root_path }}</td>
+        <td>{{ p.scan_count }}</td>
+        <td class="muted">{{ p.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No projects registered yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

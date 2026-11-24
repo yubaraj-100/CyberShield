@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Finding #{{ finding.id }} · CyberShield{% endblock %}
+{% block content %}
+<section class="panel">
+  <p class="muted">
+    <a href="{{ url_for('dashboard.project', project_id=finding.project_id) }}">{{ finding.project_name }}</a>
+    / <a href="{{ url_for('dashboard.scan', scan_id=finding.scan_id) }}">Scan #{{ finding.scan_id }}</a>
+    / Finding #{{ finding.id }}
+  </p>
+  <h1>{{ finding.title }}
+    <span class="badge badge-{{ finding.severity }}">{{ finding.severity }}</span>
+    <span class="badge badge-neutral">{{ finding.verification }}</span>
+  </h1>
+  <dl class="details">
+    <dt>Category</dt><dd>{{ finding.category }}</dd>
+    <dt>Rule</dt><dd>{{ finding.rule_id or '—' }}</dd>
+    <dt>File</dt><dd class="path">{{ finding.file_path or '—' }}</dd>
+    <dt>Line</dt><dd>{{ finding.line_number or '—' }}</dd>
+    <dt>Current status</dt><dd>{{ current_status }}</dd>
+  </dl>
+  <h3>What this means</h3>
+  <p>{{ finding.description or 'No description recorded.' }}</p>
+  {% if finding.evidence_redacted %}
+  <h3>Evidence</h3>
+  <p class="evidence">{{ finding.evidence_redacted }}</p>
+  {% endif %}
+  <h3>Suggested fix</h3>
+  <p>{{ finding.recommendation or 'Review the affected code manually.' }}</p>
+  <p class="muted">This is evidence that needs interpretation, not proof of a vulnerability.</p>
+</section>
+
+<section class="panel">
+  <h2>Status and remediation notes</h2>
+  <form method="post" class="form-grid">
+    {{ form.hidden_tag() }}
+    <label>
+      {{ form.status.label }}
+      {{ form.status(class="select") }}
+      {% for error in form.status.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    <label class="wide">
+      {{ form.note.label }}
+      {{ form.note(rows=4, cols=70) }}
+      {% for error in form.note.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    <div class="wide">{{ form.submit(class="button") }}</div>
+  </form>
+
+  <h3>History</h3>
+  {% if history %}
+  <table>
+    <thead><tr><th>When</th><th>Status</th><th>Note</th></tr></thead>
+    <tbody>
+      {% for h in history %}
+      <tr><td class="muted">{{ h.changed_at }}</td><td>{{ h.status }}</td><td>{{ h.note or '—' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No status changes yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

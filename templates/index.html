@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}CyberShield · Dashboard{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Security overview</h1>
+  <p class="muted">Audit findings and guard events from this machine only. Nothing is uploaded.</p>
+</section>
+
+<section class="cards">
+  <div class="card"><span class="card-number">{{ counts.projects }}</span><span>Projects</span></div>
+  <div class="card"><span class="card-number">{{ counts.scans }}</span><span>Scans</span></div>
+  <div class="card"><span class="card-number">{{ counts.findings }}</span><span>Findings</span></div>
+  <div class="card"><span class="card-number">{{ counts.events }}</span><span>Guard events</span></div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Recent scans</h2>
+    <a class="button button-small" href="{{ url_for('dashboard.projects') }}">Manage projects</a>
+  </div>
+  {% if recent_scans %}
+  <table>
+    <thead><tr><th>Scan</th><th>Project</th><th>Status</th><th>Files</th><th>Created</th></tr></thead>
+    <tbody>
+      {% for s in recent_scans %}
+      <tr>
+        <td><a href="{{ url_for('dashboard.scan', scan_id=s.id) }}">#{{ s.id }}</a></td>
+        <td>{{ s.project_name }}</td>
+        <td><span class="badge badge-{{ s.status }}">{{ s.status }}</span></td>
+        <td>{{ s.files_scanned }}</td>
+        <td class="muted">{{ s.created_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="muted">No scans yet. Add a project and start your first scan.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,18 +1,23 @@
-"""CyberShield local REST API (Flask)."""
+"""CyberShield local REST API and offline web dashboard (Flask)."""
 import logging
 import os
+import secrets
 import sqlite3
 
 from flask import Flask, g, jsonify, request
 
 from db import get_db_connection, init_db
-from engine import execute_scan
-from pathsafe import PathNotAllowed, validate_project_path
+from services import ServiceError, register_project, start_scan
 
 logger = logging.getLogger("cybershield")
 
 app = Flask(__name__)
 app.config.setdefault("GUARD_LOGGING_ENABLED", True)
+# CSRF needs a secret key. In production set CYBERSHIELD_SECRET_KEY so the key
+# survives a restart; otherwise a fresh local key is generated each run.
+app.config["SECRET_KEY"] = os.environ.get("CYBERSHIELD_SECRET_KEY") or secrets.token_hex(32)
+app.config["WTF_CSRF_ENABLED"] = True
+app.config["WTF_CSRF_TIME_LIMIT"] = None  # a long local demo must not expire mid-use
 
 
 def get_db():
@@ -72,80 +77,26 @@ def health_check():
 def create_project():
     """Register a new project target."""
     data = request.get_json(silent=True) or {}
-    name = data.get("name")
-    root_path = data.get("root_path")
-
-    if (
-        not isinstance(name, str)
-        or not isinstance(root_path, str)
-        or not name.strip()
-        or not root_path.strip()
-    ):
-        return jsonify({"error": "Missing or invalid 'name' or 'root_path'"}), 400
-    name = name.strip()
-    if len(name) > 100:
-        return jsonify({"error": "'name' must be 100 characters or fewer"}), 400
-
     try:
-        safe_path = str(validate_project_path(root_path))
-    except PathNotAllowed as error:
-        return jsonify({"error": str(error)}), 400
-
-    conn = get_db()
-    try:
-        with conn:
-            cursor = conn.execute(
-                "INSERT INTO projects (name, root_path) VALUES (?, ?)",
-                (name, safe_path),
-            )
-        project_id = cursor.lastrowid
-    except sqlite3.IntegrityError:
-        return jsonify({"error": "Project could not be saved (duplicate path or invalid data)"}), 409
-    except sqlite3.Error:
-        logger.exception("Could not create project")
-        return jsonify({"error": "Internal database error"}), 500
-
-    return jsonify({"id": project_id, "name": name, "root_path": safe_path}), 201
+        project = register_project(
+            get_db(),
+            data.get("name"),
+            data.get("root_path"),
+        )
+    except ServiceError as error:
+        return jsonify({"error": str(error)}), error.status_code
+    return jsonify(project), 201
 
 
 @app.route("/api/projects/<int:project_id>/scans", methods=["POST"])
-def start_scan(project_id):
+def api_start_scan(project_id):
     """Trigger a new security scan for a project."""
-    conn = get_db()
-    project = conn.execute(
-        "SELECT root_path FROM projects WHERE id = ?", (project_id,)
-    ).fetchone()
-    if project is None:
-        return jsonify({"error": "Project not found"}), 404
-
-    # The folder may have changed since registration, so check it again.
     try:
-        safe_path = str(validate_project_path(project["root_path"]))
-    except PathNotAllowed as error:
-        return jsonify({"error": f"Project folder is no longer valid: {error}"}), 400
-
-    try:
-        with conn:
-            cursor = conn.execute(
-                "INSERT INTO scans (project_id, status) VALUES (?, ?)",
-                (project_id, "queued"),
-            )
-        scan_id = cursor.lastrowid
-    except sqlite3.Error:
-        logger.exception("Could not create scan")
-        return jsonify({"error": "Internal database error"}), 500
-
-    # The scan runs on its own connections, after our write is committed.
-    try:
-        execute_scan(scan_id, project_id, safe_path)
-    except Exception:  # reported as a FAILURE, never as success
-        logger.exception("Scan %s crashed", scan_id)
-        return jsonify({"scan_id": scan_id, "status": "failed",
-                        "error": "Scan failed. See the server log."}), 500
-
-    row = conn.execute("SELECT status FROM scans WHERE id = ?", (scan_id,)).fetchone()
-    status = row["status"] if row else "unknown"
-    return jsonify({"scan_id": scan_id, "status": status}), 200
+        result = start_scan(get_db(), project_id)
+    except ServiceError as error:
+        return jsonify({"error": str(error)}), error.status_code
+    status_code = 500 if result["status"] == "failed" else 200
+    return jsonify(result), status_code
 
 
 @app.route("/api/scans/<int:scan_id>/findings", methods=["GET"])
@@ -157,6 +108,13 @@ def get_findings(scan_id):
         return jsonify({"error": "Scan not found"}), 404
     rows = conn.execute("SELECT * FROM findings WHERE scan_id = ?", (scan_id,)).fetchall()
     return jsonify({"scan_id": scan_id, "findings": [dict(r) for r in rows]}), 200
+
+
+# The dashboard is registered after the helpers above exist, and uses the same
+# services and database connection helper.
+from dashboard import dashboard_bp  # noqa: E402  (avoids a circular import)
+
+app.register_blueprint(dashboard_bp)
 
 
 if __name__ == "__main__":

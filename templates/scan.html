@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Scan #{{ scan.id }} · CyberShield{% endblock %}
+{% block content %}
+<section class="panel">
+  <p class="muted">
+    <a href="{{ url_for('dashboard.project', project_id=scan.project_id) }}">{{ scan.project_name }}</a>
+    / Scan #{{ scan.id }}
+  </p>
+  <h1>Scan #{{ scan.id }}
+    <span class="badge badge-{{ scan.status }}">{{ scan.status }}</span>
+  </h1>
+  <dl class="details">
+    <dt>Created</dt><dd>{{ scan.created_at }}</dd>
+    <dt>Finished</dt><dd>{{ scan.finished_at or '—' }}</dd>
+    <dt>Files scanned</dt><dd>{{ scan.files_scanned }}</dd>
+  </dl>
+</section>
+
+<section class="panel">
+  <h2>Scanner results</h2>
+  <table>
+    <thead><tr><th>Tool</th><th>State</th><th>Version</th><th>Notes</th></tr></thead>
+    <tbody>
+      {% for t in tools %}
+      <tr>
+        <td>{{ t.tool_name }}</td>
+        <td><span class="badge badge-{{ t.state }}">{{ t.state }}</span></td>
+        <td>{{ t.tool_version or '—' }}</td>
+        <td>{{ t.message or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">A failed or skipped scanner is never reported as a clean result.</p>
+</section>
+
+<section class="panel">
+  <h2>Findings ({{ findings|length }})</h2>
+  {% if findings %}
+  <table>
+    <thead><tr><th>Severity</th><th>Title</th><th>File</th><th>Line</th><th>Status</th></tr></thead>
+    <tbody>
+      {% for f in findings %}
+      <tr>
+        <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+        <td><a href="{{ url_for('dashboard.finding', finding_id=f.id) }}">{{ f.title }}</a></td>
+        <td class="path">{{ f.file_path or '—' }}</td>
+        <td>{{ f.line_number or '—' }}</td>
+        <td>{{ statuses[f.id] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No findings were recorded for this scan.</p>
+  {% endif %}
+</section>
+{% endblock %}
