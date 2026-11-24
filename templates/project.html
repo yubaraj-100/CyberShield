@@ -19,7 +19,10 @@
 </section>
 
 <section class="panel">
-  <h2>Scan history</h2>
+  <div class="panel-head">
+    <h2>Scan history</h2>
+    <a class="button button-small" href="{{ url_for('dashboard.compare', project_id=project.id) }}">Compare recent scans</a>
+  </div>
   {% if scans %}
   <table>
     <thead><tr><th>Scan</th><th>Status</th><th>Files</th><th>Started</th><th>Finished</th></tr></thead>

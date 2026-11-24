@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Guard controls · CyberShield{% endblock %}
+{% block content %}
+{% if not project %}
+<section class="panel">
+  <h1>Guard controls</h1>
+  <p class="muted">Register a project first, then come back here to control its Shield Breaker.</p>
+  <a class="button" href="{{ url_for('dashboard.projects') }}">Add a project</a>
+</section>
+{% else %}
+<section class="panel">
+  <p class="muted"><a href="{{ url_for('dashboard.project', project_id=project.id) }}">{{ project.name }}</a> / Guard</p>
+  <h1>Guard &amp; Shield Breaker
+    <span class="badge badge-{{ state.state }}">{{ state.state }}</span>
+    <span class="badge badge-{{ state.mode }}">{{ state.mode }}</span>
+  </h1>
+  <p class="muted">
+    Master switch: <strong>{{ 'ON' if state.enabled else 'OFF' }}</strong> &middot;
+    current cooldown: {{ state.current_cooldown_s }}s &middot;
+    last change: {{ state.state_changed_at }}
+  </p>
+  <form method="post" class="inline-form">
+    {{ action_form.hidden_tag() }}
+    {{ action_form.trip(class="button") }}
+    {{ action_form.reset(class="button") }}
+  </form>
+  <p class="muted">
+    Manual trip closes the site to new requests. The protected application and its database are never stopped.
+  </p>
+  <p class="muted">
+    Start this project's proxy with:
+    <code>python guard_proxy.py --project-id {{ project.id }}</code>
+  </p>
+</section>
+
+<section class="panel">
+  <h2>Settings</h2>
+  <form method="post" class="form-grid">
+    {{ settings_form.hidden_tag() }}
+    <label class="wide checkbox-label">{{ settings_form.enabled() }} {{ settings_form.enabled.label.text }}</label>
+    <label>{{ settings_form.mode.label }}{{ settings_form.mode() }}</label>
+    <label></label>
+    {% for field in [settings_form.ip_limit_requests, settings_form.ip_limit_window_s, settings_form.ip_block_s,
+                     settings_form.site_max_rps, settings_form.site_max_connections, settings_form.site_max_latency_ms,
+                     settings_form.sustain_s, settings_form.cooldown_initial_s, settings_form.cooldown_max_s] %}
+    <label>{{ field.label }}{{ field() }}
+      {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    {% endfor %}
+    <label class="wide">{{ settings_form.allowlist.label }}{{ settings_form.allowlist(rows=4) }}
+      {% for error in settings_form.allowlist.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+    </label>
+    <div class="wide">{{ settings_form.submit(class="button") }}</div>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Currently blocked IPs</h2>
+  {% if blocked %}
+  <table>
+    <thead><tr><th>IP</th><th>Reason</th><th>Expires</th></tr></thead>
+    <tbody>{% for b in blocked %}<tr><td>{{ b.ip }}</td><td>{{ b.reason }}</td><td>{{ b.expires_at }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No IPs are blocked right now.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Breaker state changes</h2>
+  {% if transitions %}
+  <table>
+    <thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th><th>Cooldown</th></tr></thead>
+    <tbody>{% for t in transitions %}<tr><td class="muted">{{ t.occurred_at }}</td><td>{{ t.from_state }}</td><td>{{ t.to_state }}</td><td>{{ t.reason }}</td><td>{{ t.cooldown_s or '—' }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No state changes yet.</p>{% endif %}
+</section>
+
+<section class="panel">
+  <h2>Recently detected requests</h2>
+  {% if suspicious %}
+  <table>
+    <thead><tr><th>When</th><th>Rule</th><th>IP</th><th>Path</th><th>Detail</th></tr></thead>
+    <tbody>{% for e in suspicious %}<tr><td class="muted">{{ e.occurred_at }}</td><td>{{ e.rule_id }}</td><td>{{ e.source_ip }}</td><td class="path">{{ e.path }}</td><td>{{ e.detail }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No suspicious requests logged yet.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

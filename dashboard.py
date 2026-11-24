@@ -1,8 +1,16 @@
 """Offline browser dashboard for CyberShield (Jinja templates + CSRF forms)."""
-from flask import Blueprint, abort, flash, g, redirect, render_template, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
+from breaker import ShieldBreaker
 from db import get_db_connection
-from forms import FindingStatusForm, ProjectForm, ScanForm
+from forms import (
+    BreakerActionForm,
+    BreakerSettingsForm,
+    FindingStatusForm,
+    ProjectForm,
+    ScanForm,
+)
+from reports import compare_scans, markdown_response, scan_report_markdown
 from services import (
     ServiceError,
     current_finding_status,
@@ -118,6 +126,38 @@ def scan(scan_id):
     )
 
 
+@dashboard_bp.route("/scans/<int:scan_id>/report.md")
+def scan_report(scan_id):
+    text = scan_report_markdown(_db(), scan_id)
+    if text is None:
+        abort(404)
+    return markdown_response(text, f"cybershield-scan-{scan_id}.md")
+
+
+@dashboard_bp.route("/projects/<int:project_id>/compare")
+def compare(project_id):
+    conn = _db()
+    project = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if project is None:
+        abort(404)
+    scans = conn.execute(
+        "SELECT id, status, created_at FROM scans WHERE project_id = ? ORDER BY id DESC",
+        (project_id,),
+    ).fetchall()
+    old_id = request.args.get("old", type=int)
+    new_id = request.args.get("new", type=int)
+    if old_id is None and len(scans) >= 2:
+        old_id, new_id = scans[1]["id"], scans[0]["id"]
+    result = None
+    if old_id and new_id and old_id != new_id:
+        result = {
+            **compare_scans(conn, old_id, new_id),
+            "old_id": old_id,
+            "new_id": new_id,
+        }
+    return render_template("compare.html", project=project, scans=scans, result=result)
+
+
 @dashboard_bp.route("/findings/<int:finding_id>", methods=["GET", "POST"])
 def finding(finding_id):
     conn = _db()
@@ -162,3 +202,91 @@ def events():
            ORDER BY e.id DESC LIMIT 200"""
     ).fetchall()
     return render_template("events.html", events=rows)
+
+
+@dashboard_bp.route("/guard")
+def guard_index():
+    rows = _db().execute("SELECT id, name FROM projects ORDER BY id DESC").fetchall()
+    if rows:
+        return redirect(url_for("dashboard.guard_controls", project_id=rows[0]["id"]))
+    return render_template("guard.html", project=None, projects=rows)
+
+
+@dashboard_bp.route("/guard/<int:project_id>", methods=["GET", "POST"])
+def guard_controls(project_id):
+    conn = _db()
+    project = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    if project is None:
+        abort(404)
+
+    breaker = ShieldBreaker(project_id)
+    settings_form = BreakerSettingsForm()
+    action_form = BreakerActionForm()
+
+    if request.method == "POST":
+        if action_form.trip.data or action_form.reset.data:
+            if action_form.validate_on_submit():
+                if action_form.trip.data:
+                    cooldown = breaker.trip("Manual trip from dashboard", manual=True)
+                    flash(f"Shield Breaker tripped. Site closed for {cooldown} seconds.", "info")
+                else:
+                    breaker.reset("Manual reset from dashboard")
+                    flash("Shield Breaker reset. The site is accepting requests again.", "success")
+                return redirect(url_for("dashboard.guard_controls", project_id=project_id))
+        elif settings_form.submit.data and settings_form.validate_on_submit():
+            breaker.update_settings(
+                enabled=settings_form.enabled.data,
+                mode=settings_form.mode.data,
+                allowlist=[
+                    line.strip() for line in (settings_form.allowlist.data or "").splitlines()
+                    if line.strip()
+                ],
+                ip_limit_requests=settings_form.ip_limit_requests.data,
+                ip_limit_window_s=settings_form.ip_limit_window_s.data,
+                ip_block_s=settings_form.ip_block_s.data,
+                site_max_rps=settings_form.site_max_rps.data,
+                site_max_connections=settings_form.site_max_connections.data,
+                site_max_latency_ms=settings_form.site_max_latency_ms.data,
+                sustain_s=settings_form.sustain_s.data,
+                cooldown_initial_s=settings_form.cooldown_initial_s.data,
+                cooldown_max_s=settings_form.cooldown_max_s.data,
+            )
+            flash("Guard settings saved.", "success")
+            return redirect(url_for("dashboard.guard_controls", project_id=project_id))
+
+    state = breaker.settings()
+    settings_form.enabled.data = bool(state["enabled"])
+    settings_form.mode.data = state["mode"]
+    for field_name in (
+        "ip_limit_requests", "ip_limit_window_s", "ip_block_s",
+        "site_max_rps", "site_max_connections", "site_max_latency_ms",
+        "sustain_s", "cooldown_initial_s", "cooldown_max_s",
+    ):
+        getattr(settings_form, field_name).data = state[field_name]
+    settings_form.allowlist.data = "\n".join(breaker.allowlist())
+
+    blocked = conn.execute(
+        "SELECT * FROM blocked_ips WHERE project_id = ? ORDER BY id DESC LIMIT 50",
+        (project_id,),
+    ).fetchall()
+    transitions = conn.execute(
+        "SELECT * FROM breaker_events WHERE project_id = ? ORDER BY id DESC LIMIT 30",
+        (project_id,),
+    ).fetchall()
+    suspicious = conn.execute(
+        """SELECT * FROM guard_events
+           WHERE project_id = ? AND event_type = 'suspicious_request'
+           ORDER BY id DESC LIMIT 50""",
+        (project_id,),
+    ).fetchall()
+    return render_template(
+        "guard.html",
+        project=project,
+        projects=None,
+        settings_form=settings_form,
+        action_form=action_form,
+        state=state,
+        blocked=blocked,
+        transitions=transitions,
+        suspicious=suspicious,
+    )

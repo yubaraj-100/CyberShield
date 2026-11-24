@@ -1,7 +1,10 @@
 """Flask-WTF forms. Every browser form is CSRF-protected."""
 from flask_wtf import FlaskForm
-from wtforms import BooleanField, SelectField, StringField, SubmitField, TextAreaField
-from wtforms.validators import DataRequired, Length, Optional
+from wtforms import (
+    BooleanField, HiddenField, IntegerField, SelectField, StringField,
+    SubmitField, TextAreaField,
+)
+from wtforms.validators import DataRequired, Length, NumberRange, Optional
 
 
 class ProjectForm(FlaskForm):
@@ -13,6 +16,33 @@ class ProjectForm(FlaskForm):
 class ScanForm(FlaskForm):
     allow_network = BooleanField("Allow opt-in network checks (dependency scan)")
     submit = SubmitField("Start security scan")
+
+
+class BreakerSettingsForm(FlaskForm):
+    enabled = BooleanField("Shield Breaker master switch")
+    mode = SelectField(
+        "Mode",
+        choices=[
+            ("detect", "Detect only — log suspicious requests"),
+            ("block", "Block — enforce rate limits and the breaker"),
+        ],
+    )
+    ip_limit_requests = IntegerField("Requests per IP / window", validators=[NumberRange(min=1)])
+    ip_limit_window_s = IntegerField("IP window (seconds)", validators=[NumberRange(min=1)])
+    ip_block_s = IntegerField("IP block duration (seconds)", validators=[NumberRange(min=1)])
+    site_max_rps = IntegerField("Site max requests/second", validators=[NumberRange(min=1)])
+    site_max_connections = IntegerField("Max simultaneous connections", validators=[NumberRange(min=1)])
+    site_max_latency_ms = IntegerField("Max backend latency (ms)", validators=[NumberRange(min=1)])
+    sustain_s = IntegerField("Sustained window (seconds)", validators=[NumberRange(min=1)])
+    cooldown_initial_s = IntegerField("Initial cooldown (seconds)", validators=[NumberRange(min=1)])
+    cooldown_max_s = IntegerField("Maximum cooldown (seconds)", validators=[NumberRange(min=1)])
+    allowlist = TextAreaField("Allowlist — one IP or CIDR per line", validators=[Optional()])
+    submit = SubmitField("Save Guard settings")
+
+
+class BreakerActionForm(FlaskForm):
+    trip = SubmitField("Manual trip (close the site)")
+    reset = SubmitField("Manual reset (reopen the site)")
 
 
 class FindingStatusForm(FlaskForm):

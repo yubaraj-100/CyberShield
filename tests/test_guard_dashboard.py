@@ -1,0 +1,86 @@
+import pytest
+
+import db
+from app import app
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", False)
+    with app.test_client() as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def project_id(tmp_path):
+    conn = db.get_db_connection()
+    try:
+        cur = conn.execute(
+            "INSERT INTO projects (name, root_path) VALUES (?, ?)",
+            ("Guard demo", str(tmp_path)),
+        )
+        pid = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    return pid
+
+
+def _settings(pid):
+    conn = db.get_db_connection()
+    try:
+        return dict(conn.execute(
+            "SELECT * FROM breaker_settings WHERE project_id = ?", (pid,)
+        ).fetchone())
+    finally:
+        conn.close()
+
+
+def _post(client, pid, data):
+    return client.post(f"/guard/{pid}", data=data, follow_redirects=True)
+
+
+def test_guard_index_redirects_to_first_project(client, project_id):
+    response = client.get("/guard", follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Guard &amp; Shield Breaker" in response.data
+    assert b"Shield Breaker master switch" in response.data
+
+
+def test_manual_trip_and_reset_from_dashboard(client, project_id):
+    page = client.get(f"/guard/{project_id}")
+    assert page.status_code == 200
+
+    tripped = _post(client, project_id, {"trip": "Manual trip (close the site)"})
+    assert tripped.status_code == 200
+    assert _settings(project_id)["state"] == "open"
+    assert b"Site closed" in tripped.data
+
+    reset = _post(client, project_id, {"reset": "Manual reset (reopen the site)"})
+    assert reset.status_code == 200
+    assert _settings(project_id)["state"] == "closed"
+
+
+def test_settings_can_be_saved_from_dashboard(client, project_id):
+    form = {
+        "enabled": "y",
+        "mode": "block",
+        "ip_limit_requests": "5",
+        "ip_limit_window_s": "10",
+        "ip_block_s": "60",
+        "site_max_rps": "20",
+        "site_max_connections": "50",
+        "site_max_latency_ms": "2000",
+        "sustain_s": "3",
+        "cooldown_initial_s": "15",
+        "cooldown_max_s": "120",
+        "allowlist": "192.168.1.10\n10.0.0.0/8",
+        "submit": "Save Guard settings",
+    }
+    response = _post(client, project_id, form)
+    assert response.status_code == 200
+    settings = _settings(project_id)
+    assert settings["enabled"] == 1
+    assert settings["mode"] == "block"
+    assert settings["ip_limit_requests"] == 5
+    assert "192.168.1.10" in settings["allowlist"]

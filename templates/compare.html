@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Rescan comparison · CyberShield{% endblock %}
+{% block content %}
+<section class="panel">
+  <p class="muted"><a href="{{ url_for('dashboard.project', project_id=project.id) }}">{{ project.name }}</a> / Reports</p>
+  <h1>Rescan comparison</h1>
+  <p class="muted">Findings are matched by fingerprint, so a change in line number does not look like a new problem.</p>
+  {% if scans|length < 2 %}
+    <p>Run at least two scans to compare results.</p>
+  {% else %}
+  <form method="get" class="inline-form">
+    <label>Older scan
+      <select name="old">
+        {% for s in scans %}<option value="{{ s.id }}" {% if result and result.old_id == s.id %}selected{% endif %}>#{{ s.id }} — {{ s.status }} ({{ s.created_at }})</option>{% endfor %}
+      </select>
+    </label>
+    <label>Newer scan
+      <select name="new">
+        {% for s in scans %}<option value="{{ s.id }}" {% if result and result.new_id == s.id %}selected{% endif %}>#{{ s.id }} — {{ s.status }} ({{ s.created_at }})</option>{% endfor %}
+      </select>
+    </label>
+    <button class="button" type="submit">Compare</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if result %}
+<section class="panel">
+  <h2>Summary</h2>
+  <div class="cards">
+    <div class="card"><span class="card-number">{{ result.new|length }}</span><span>New findings</span></div>
+    <div class="card"><span class="card-number">{{ result.fixed|length }}</span><span>Fixed</span></div>
+    <div class="card"><span class="card-number">{{ result.persisting|length }}</span><span>Still present</span></div>
+  </div>
+</section>
+
+{% for heading, items in [("New findings", result.new), ("Fixed since the older scan", result.fixed), ("Still present", result.persisting)] %}
+<section class="panel">
+  <h2>{{ heading }}</h2>
+  {% if items %}
+  <table>
+    <thead><tr><th>Severity</th><th>Title</th><th>File</th><th>Line</th></tr></thead>
+    <tbody>
+      {% for f in items %}
+      <tr>
+        <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+        <td><a href="{{ url_for('dashboard.finding', finding_id=f.id) }}">{{ f.title }}</a></td>
+        <td class="path">{{ f.file_path or '—' }}</td>
+        <td>{{ f.line_number or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">None.</p>{% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

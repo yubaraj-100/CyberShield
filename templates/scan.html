@@ -6,9 +6,12 @@
     <a href="{{ url_for('dashboard.project', project_id=scan.project_id) }}">{{ scan.project_name }}</a>
     / Scan #{{ scan.id }}
   </p>
-  <h1>Scan #{{ scan.id }}
-    <span class="badge badge-{{ scan.status }}">{{ scan.status }}</span>
-  </h1>
+  <div class="panel-head">
+    <h1>Scan #{{ scan.id }}
+      <span class="badge badge-{{ scan.status }}">{{ scan.status }}</span>
+    </h1>
+    <a class="button button-small" href="{{ url_for('dashboard.scan_report', scan_id=scan.id) }}">Download report</a>
+  </div>
   <dl class="details">
     <dt>Created</dt><dd>{{ scan.created_at }}</dd>
     <dt>Finished</dt><dd>{{ scan.finished_at or '—' }}</dd>
