@@ -157,3 +157,44 @@ def test_open_site_beats_an_existing_ip_block(guarded):
 
     guarded.reset()
     assert guarded.evaluate("10.0.0.7", [])["decision"] == "rate_limited"
+
+
+def test_retry_after_shows_remaining_cooldown(guarded, clock_state):
+    guarded.trip("test trip")
+    result = guarded.evaluate("10.0.0.9", [])
+    assert result["retry_after"] == 10
+    clock_state[0] += 4
+    result = guarded.evaluate("10.0.0.9", [])
+    assert result["decision"] == "site_open"
+    assert result["retry_after"] == 6
+
+
+def test_external_trip_from_dashboard_is_synchronized(project_id, clock, clock_state):
+    """A second ShieldBreaker instance (the dashboard) must drive Guard too."""
+    guard_breaker = ShieldBreaker(project_id, clock=clock)
+    guard_breaker.set_enabled(True)
+    guard_breaker.set_mode("block")
+    guard_breaker.update_settings(cooldown_initial_s=10, cooldown_max_s=40)
+
+    dashboard_breaker = ShieldBreaker(project_id)
+    dashboard_breaker.trip("Manual trip from dashboard", manual=True)
+
+    result = guard_breaker.evaluate("10.0.0.9", [])
+    assert result["decision"] == "site_open"
+    assert result["retry_after"] == 10
+
+    clock_state[0] += 11
+    assert guard_breaker.evaluate("10.0.0.9", [])["decision"] == "allow"
+    assert guard_breaker.settings()["state"] == "half_open"
+
+
+def test_external_reset_from_dashboard_is_synchronized(project_id, clock):
+    guard_breaker = ShieldBreaker(project_id, clock=clock)
+    guard_breaker.set_enabled(True)
+    guard_breaker.set_mode("block")
+    guard_breaker.trip("test trip")
+    assert guard_breaker.evaluate("10.0.0.9", [])["decision"] == "site_open"
+
+    dashboard_breaker = ShieldBreaker(project_id)
+    dashboard_breaker.reset("Manual reset from dashboard")
+    assert guard_breaker.evaluate("10.0.0.9", [])["decision"] == "allow"

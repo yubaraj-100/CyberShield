@@ -1,4 +1,6 @@
 """Offline browser dashboard for CyberShield (Jinja templates + CSRF forms)."""
+import sqlite3
+
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from breaker import ShieldBreaker
@@ -146,8 +148,12 @@ def compare(project_id):
     ).fetchall()
     old_id = request.args.get("old", type=int)
     new_id = request.args.get("new", type=int)
-    if old_id is None and len(scans) >= 2:
+    if old_id is None and new_id is None and len(scans) >= 2:
         old_id, new_id = scans[1]["id"], scans[0]["id"]
+    allowed = {row["id"] for row in scans}
+    if old_id is not None or new_id is not None:
+        if old_id not in allowed or new_id not in allowed or old_id == new_id:
+            abort(404)
     result = None
     if old_id and new_id and old_id != new_id:
         result = {
@@ -234,25 +240,29 @@ def guard_controls(project_id):
                     flash("Shield Breaker reset. The site is accepting requests again.", "success")
                 return redirect(url_for("dashboard.guard_controls", project_id=project_id))
         elif settings_form.submit.data and settings_form.validate_on_submit():
-            breaker.update_settings(
-                enabled=settings_form.enabled.data,
-                mode=settings_form.mode.data,
-                allowlist=[
-                    line.strip() for line in (settings_form.allowlist.data or "").splitlines()
-                    if line.strip()
-                ],
-                ip_limit_requests=settings_form.ip_limit_requests.data,
-                ip_limit_window_s=settings_form.ip_limit_window_s.data,
-                ip_block_s=settings_form.ip_block_s.data,
-                site_max_rps=settings_form.site_max_rps.data,
-                site_max_connections=settings_form.site_max_connections.data,
-                site_max_latency_ms=settings_form.site_max_latency_ms.data,
-                sustain_s=settings_form.sustain_s.data,
-                cooldown_initial_s=settings_form.cooldown_initial_s.data,
-                cooldown_max_s=settings_form.cooldown_max_s.data,
-            )
-            flash("Guard settings saved.", "success")
-            return redirect(url_for("dashboard.guard_controls", project_id=project_id))
+            try:
+                breaker.update_settings(
+                    enabled=settings_form.enabled.data,
+                    mode=settings_form.mode.data,
+                    allowlist=[
+                        line.strip() for line in (settings_form.allowlist.data or "").splitlines()
+                        if line.strip()
+                    ],
+                    ip_limit_requests=settings_form.ip_limit_requests.data,
+                    ip_limit_window_s=settings_form.ip_limit_window_s.data,
+                    ip_block_s=settings_form.ip_block_s.data,
+                    site_max_rps=settings_form.site_max_rps.data,
+                    site_max_connections=settings_form.site_max_connections.data,
+                    site_max_latency_ms=settings_form.site_max_latency_ms.data,
+                    sustain_s=settings_form.sustain_s.data,
+                    cooldown_initial_s=settings_form.cooldown_initial_s.data,
+                    cooldown_max_s=settings_form.cooldown_max_s.data,
+                )
+            except (ValueError, sqlite3.IntegrityError) as error:
+                flash(f"Guard settings were not saved: {error}", "error")
+            else:
+                flash("Guard settings saved.", "success")
+                return redirect(url_for("dashboard.guard_controls", project_id=project_id))
 
     state = breaker.settings()
     settings_form.enabled.data = bool(state["enabled"])

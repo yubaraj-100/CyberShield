@@ -89,6 +89,7 @@ def test_report_and_compare_pages(client, scan_ids):
     report = client.get(f"/scans/{old_id}/report.md")
     assert report.status_code == 200
     assert b"CyberShield scan report" in report.data
+    assert report.headers["Content-Type"].count("charset") == 1
 
     compare = client.get(
         f"/projects/{project_id}/compare?old={old_id}&new={new_id}"
@@ -96,3 +97,25 @@ def test_report_and_compare_pages(client, scan_ids):
     assert compare.status_code == 200
     assert b"New findings" in compare.data
     assert b"New issue" in compare.data
+
+
+def test_compare_rejects_a_scan_from_another_project(client, scan_ids, tmp_path):
+    project_id, old_id, _new_id = scan_ids
+    conn = db.get_db_connection()
+    try:
+        other = conn.execute(
+            "INSERT INTO projects (name, root_path) VALUES (?, ?)",
+            ("Other project", str(tmp_path / "other")),
+        ).lastrowid
+        foreign_scan = conn.execute(
+            "INSERT INTO scans (project_id, status) VALUES (?, 'completed')",
+            (other,),
+        ).lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+
+    response = client.get(
+        f"/projects/{project_id}/compare?old={old_id}&new={foreign_scan}"
+    )
+    assert response.status_code == 404

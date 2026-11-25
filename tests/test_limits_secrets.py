@@ -4,7 +4,7 @@ import file_discovery
 import secrets_scanner
 from db import get_db_connection
 from engine import execute_scan
-from file_discovery import ProjectTooLarge, check_limits
+from file_discovery import ProjectTooLarge, check_limits, discover_files
 from secrets_scanner import run_secrets
 
 
@@ -41,7 +41,7 @@ def test_check_limits_rejects_too_many_files(tmp_path, monkeypatch):
 def test_bandit_refuses_oversized_project(sample_project, monkeypatch):
     import scanner
 
-    monkeypatch.setattr(scanner, "check_limits", lambda _: (_ for _ in ()).throw(
+    monkeypatch.setattr(scanner, "discover_files", lambda _: (_ for _ in ()).throw(
         ProjectTooLarge("Project has more than 2000 files.")
     ))
     result = scanner.run_bandit(str(sample_project))
@@ -115,3 +115,30 @@ def test_scan_deduplicates_findings_and_persists_redacted_evidence(tmp_path, mon
         assert secret not in repr([dict(r) for r in rows])
     finally:
         conn.close()
+
+
+def test_discover_files_ignores_a_symlink_outside_the_project(tmp_path):
+    outside = tmp_path.parent / "outside_secret.py"
+    outside.write_text('key = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    try:
+        (project / "linked.py").symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("This filesystem does not allow creating symlinks.")
+
+    files, stats = discover_files(project)
+    assert stats["files"] == 1
+    assert all(path.name != "linked.py" for path in files)
+
+
+def test_secrets_scanner_uses_project_relative_nested_paths(tmp_path):
+    nested = tmp_path / "src"
+    nested.mkdir()
+    nested.joinpath("config.py").write_text(
+        'key = "AKIA1234567890ABCDEF"\n', encoding="utf-8"
+    )
+    result = run_secrets(str(tmp_path))
+    assert result["state"] == "succeeded"
+    assert any(f["file_path"] == "src/config.py" for f in result["findings"])

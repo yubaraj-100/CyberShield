@@ -84,3 +84,29 @@ def test_settings_can_be_saved_from_dashboard(client, project_id):
     assert settings["mode"] == "block"
     assert settings["ip_limit_requests"] == 5
     assert "192.168.1.10" in settings["allowlist"]
+
+
+def test_invalid_cooldown_combination_is_a_form_error_not_a_500(client, project_id):
+    assert client.get(f"/guard/{project_id}").status_code == 200  # create settings row
+    form = {
+        "enabled": "y",
+        "mode": "block",
+        "ip_limit_requests": "5",
+        "ip_limit_window_s": "10",
+        "ip_block_s": "60",
+        "site_max_rps": "20",
+        "site_max_connections": "50",
+        "site_max_latency_ms": "2000",
+        "sustain_s": "3",
+        "cooldown_initial_s": "300",
+        "cooldown_max_s": "30",
+        "allowlist": "",
+        "submit": "Save Guard settings",
+    }
+    before = _settings(project_id)
+    response = _post(client, project_id, form)
+    assert response.status_code == 200
+    assert b"Maximum cooldown must be at least" in response.data
+    after = _settings(project_id)
+    assert before["cooldown_initial_s"] == after["cooldown_initial_s"]
+    assert before["cooldown_max_s"] == after["cooldown_max_s"]

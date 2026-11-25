@@ -39,6 +39,18 @@ class BreakerSettingsForm(FlaskForm):
     allowlist = TextAreaField("Allowlist — one IP or CIDR per line", validators=[Optional()])
     submit = SubmitField("Save Guard settings")
 
+    def validate(self, extra_validators=None):
+        if not super().validate(extra_validators):
+            return False
+        initial = self.cooldown_initial_s.data
+        maximum = self.cooldown_max_s.data
+        if initial is not None and maximum is not None and maximum < initial:
+            self.cooldown_max_s.errors.append(
+                "Maximum cooldown must be at least the initial cooldown."
+            )
+            return False
+        return True
+
 
 class BreakerActionForm(FlaskForm):
     trip = SubmitField("Manual trip (close the site)")

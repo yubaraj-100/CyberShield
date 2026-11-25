@@ -35,7 +35,7 @@ def test_scan_of_sample_project_completes_and_saves_findings(sample_project):
 
     scan = _read("SELECT status, files_scanned FROM scans WHERE id = ?", (scan_id,))[0]
     assert scan["status"] == "completed"
-    assert scan["files_scanned"] >= 1
+    assert scan["files_scanned"] == 1  # counted once, not once per tool
 
     tools = {r["tool_name"]: r["state"] for r in _read(
         "SELECT tool_name, state FROM scan_tool_results WHERE scan_id = ?", (scan_id,))}

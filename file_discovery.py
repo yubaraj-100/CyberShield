@@ -26,22 +26,28 @@ class ProjectTooLarge(Exception):
 
 def _is_link(path):
     try:
-        return path.is_symlink()
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction() if is_junction is not None else False)
     except OSError:
         return True
 
 
-def check_limits(target_path):
-    """Count the readable files under *target_path* or raise ProjectTooLarge.
+def discover_files(target_path):
+    """Return the safe file list and statistics for *target_path*.
 
-    Returns a small dictionary of statistics. Directories in SKIP_DIRS and
-    symlinks are ignored, exactly like the scanners ignore them.
+    Only real files that resolve inside the project are returned. Files or
+    folders that are symlinks/junctions, resolve outside the project, or live
+    in SKIP_DIRS are ignored. Either every limit is respected or
+    ProjectTooLarge is raised; no file contents are read here.
     """
     root = Path(target_path)
     if not root.is_dir():
         raise ProjectTooLarge("Project folder does not exist or is not a folder.")
 
-    files = 0
+    root_resolved = root.resolve()
+    files = []
     total_bytes = 0
     skipped_links = 0
 
@@ -53,7 +59,7 @@ def check_limits(target_path):
         ]
         current = Path(dirpath)
         try:
-            depth = len(current.resolve().relative_to(root.resolve()).parts) + 1
+            depth = len(current.resolve().relative_to(root_resolved).parts) + 1
         except (ValueError, OSError):
             depth = 0
         if depth > MAX_DEPTH:
@@ -67,13 +73,16 @@ def check_limits(target_path):
                 skipped_links += 1
                 continue
             try:
+                resolved = path.resolve()
+                resolved.relative_to(root_resolved)  # never scan outside the project
                 size = path.stat().st_size
-            except OSError:
-                continue  # unreadable metadata: skip, do not crash the scan
+            except (ValueError, OSError):
+                skipped_links += 1
+                continue
 
-            files += 1
+            files.append(path)
             total_bytes += size
-            if files > MAX_FILES:
+            if len(files) > MAX_FILES:
                 raise ProjectTooLarge(f"Project has more than {MAX_FILES} files.")
             if size > MAX_FILE_BYTES:
                 raise ProjectTooLarge(
@@ -84,8 +93,19 @@ def check_limits(target_path):
                     f"Project is larger than {MAX_TOTAL_BYTES // (1024 * 1024)} MB."
                 )
 
-    return {
-        "files": files,
+    stats = {
+        "files": len(files),
         "total_bytes": total_bytes,
         "skipped_links": skipped_links,
     }
+    return files, stats
+
+
+def check_limits(target_path):
+    """Count the readable files under *target_path* or raise ProjectTooLarge.
+
+    Returns a small dictionary of statistics. Directories in SKIP_DIRS and
+    symlinks are ignored, exactly like the scanners ignore them.
+    """
+    _, stats = discover_files(target_path)
+    return stats

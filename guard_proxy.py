@@ -38,6 +38,16 @@ SECURITY_HEADERS = {
     "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
 }
 
+
+def _apply_security_headers(headers):
+    """Guard's policy wins; remove any weaker backend copy first."""
+    for key, value in SECURITY_HEADERS.items():
+        for existing in [name for name in headers if name.lower() == key.lower()]:
+            del headers[existing]
+        headers[key] = value
+    return headers
+
+
 BLOCK_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>{title}</title><style>
 body{{font-family:Segoe UI,Arial,sans-serif;background:#0d1420;color:#e8eef7;
@@ -93,7 +103,8 @@ async def handle_request(request):
     app = request.app
     breaker = app[BREAKER_KEY]
     ip = client_ip(request, app[TRUSTED_PROXIES_KEY])
-    path = request.path
+    path = request.path  # decoded, for rule inspection and readable logs
+    raw_path = request.raw_path  # encoded path + query, including original escaping
     method = request.method
     query = request.query_string
 
@@ -122,7 +133,7 @@ async def handle_request(request):
     breaker.note_connection_start()
     started = time.monotonic()
     try:
-        url = app[BACKEND_URL_KEY] + path + (("?" + query) if query else "")
+        url = app[BACKEND_URL_KEY] + raw_path
         headers = {
             key: value for key, value in request.headers.items()
             if key.lower() not in HOP_BY_HOP
@@ -139,8 +150,7 @@ async def handle_request(request):
                 key: value for key, value in response.headers.items()
                 if key.lower() not in HOP_BY_HOP
             }
-            for key, value in SECURITY_HEADERS.items():
-                response_headers.setdefault(key, value)
+            response_headers = _apply_security_headers(response_headers)
             return web.Response(
                 status=response.status,
                 body=payload,

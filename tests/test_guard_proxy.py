@@ -5,7 +5,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from db import get_db_connection
-from guard_proxy import BREAKER_KEY, create_guard_app
+from guard_proxy import BREAKER_KEY, SECURITY_HEADERS, create_guard_app
 
 
 @pytest.fixture
@@ -24,17 +24,35 @@ def project_id(tmp_path):
 
 
 def _backend_app(counter):
+    def record(request):
+        counter.append((
+            request.raw_path,
+            request.path_qs,
+            request.headers.get("X-Forwarded-For"),
+        ))
+
     async def index(request):
-        counter.append((request.path_qs, request.headers.get("X-Forwarded-For")))
+        record(request)
         return web.Response(text="hello from backend", status=200)
 
     async def broken(request):
-        counter.append((request.path_qs, request.headers.get("X-Forwarded-For")))
+        record(request)
         return web.Response(text="backend error", status=500)
+
+    async def weak(request):
+        record(request)
+        return web.Response(
+            text="weak backend headers",
+            headers={
+                "Content-Security-Policy": "*",
+                "X-Frame-Options": "ALLOWALL",
+            },
+        )
 
     app = web.Application()
     app.router.add_get("/", index)
     app.router.add_get("/broken", broken)
+    app.router.add_get("/weak", weak)
     app.router.add_route("*", "/{tail:.*}", index)
     return app
 
@@ -74,7 +92,7 @@ def test_normal_request_is_forwarded_with_security_headers(project_id):
             assert await response.text() == "hello from backend"
             assert response.headers["X-Content-Type-Options"] == "nosniff"
             assert "default-src 'self'" in response.headers["Content-Security-Policy"]
-            assert counter == [("/?page=2", "127.0.0.1")]
+            assert counter == [("/?page=2", "/?page=2", "127.0.0.1")]
 
     _run(scenario())
 
@@ -134,7 +152,7 @@ def test_backend_5xx_is_forwarded_and_recorded(project_id):
         async for guard, counter in _with_clients(project_id):
             response = await guard.get("/broken")
             assert response.status == 500
-            assert counter == [("/broken", "127.0.0.1")]
+            assert counter == [("/broken", "/broken", "127.0.0.1")]
 
     _run(scenario())
 
@@ -149,5 +167,29 @@ def test_dead_backend_returns_502(project_id):
             assert response.status == 502
         finally:
             await guard.close()
+
+    _run(scenario())
+
+
+def test_encoded_path_is_forwarded_without_decoding(project_id):
+    async def scenario():
+        async for guard, counter in _with_clients(project_id):
+            response = await guard.get("/a%3Fb?q=1")
+            assert response.status == 200
+            # aiohttp's raw_path includes the query string; it must not be
+            # decoded into a real '?' delimiter or appended a second time.
+            assert counter[0][0] == "/a%3Fb?q=1"
+            assert counter[0][1] == "/a%3Fb?q=1"
+
+    _run(scenario())
+
+
+def test_guard_security_headers_override_backend(project_id):
+    async def scenario():
+        async for guard, _counter in _with_clients(project_id):
+            response = await guard.get("/weak")
+            assert response.status == 200
+            assert response.headers["Content-Security-Policy"] == SECURITY_HEADERS["Content-Security-Policy"]
+            assert response.headers["X-Frame-Options"] == "DENY"
 
     _run(scenario())

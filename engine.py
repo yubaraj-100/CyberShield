@@ -73,7 +73,11 @@ def execute_scan(scan_id, project_id, target_path):
             if state not in ("succeeded", "skipped", "failed"):
                 state = "failed"
             states.append(state)
-            files_scanned += int(result.get("files_scanned") or 0)
+            # Tools report the same project from different angles; do not sum
+            # their counts or a single-file project appears scanned twice.
+            files_scanned = max(
+                files_scanned, int(result.get("files_scanned") or 0)
+            )
 
             # One transaction per tool: the tool row and its findings are saved together or not at all.
             with conn:

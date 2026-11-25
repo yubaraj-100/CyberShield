@@ -8,6 +8,7 @@ are never cancelled: the breaker only closes the door to new requests.
 import ipaddress
 import json
 import logging
+import math
 import threading
 import time
 from collections import defaultdict, deque
@@ -51,7 +52,11 @@ class ShieldBreaker:
         self._open_since = None
         self._probes_used = 0
         self._probes_passed = 0
-        if self.settings()["state"] == "open":
+        initial = self.settings()
+        self._observed_state = initial["state"]
+        self._observed_state_changed_at = initial["state_changed_at"]
+        self._observed_state_version = self._state_version()
+        if initial["state"] == "open":
             # A restart starts the cooldown now: safer to stay open a little longer.
             self._open_since = self.clock()
 
@@ -78,6 +83,52 @@ class ShieldBreaker:
         finally:
             conn.close()
 
+    def _state_version(self):
+        """Monotonic version from state-change events, shared across processes."""
+        conn = get_db_connection()
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(id), 0) AS version FROM breaker_events "
+                "WHERE project_id = ?",
+                (self.project_id,),
+            ).fetchone()
+            return int(row["version"] if row else 0)
+        finally:
+            conn.close()
+
+    def _refresh_observed(self):
+        """Mark the current database state as already handled by this instance."""
+        settings = self.settings()
+        with self._lock:
+            self._observed_state = settings["state"]
+            self._observed_state_changed_at = settings["state_changed_at"]
+            self._observed_state_version = self._state_version()
+
+    def _sync_state(self):
+        """Adopt a state change made by another process (e.g. the dashboard)."""
+        settings = self.settings()
+        version = self._state_version()
+        with self._lock:
+            unchanged = (
+                version == self._observed_state_version
+                and settings["state"] == self._observed_state
+                and settings["state_changed_at"] == self._observed_state_changed_at
+            )
+            if unchanged:
+                return settings
+            # An externally applied trip has its own fresh cooldown; an external
+            # reset must immediately clear any in-memory open/probe state.
+            if settings["state"] == "open":
+                self._open_since = self.clock()
+            else:
+                self._open_since = None
+            self._probes_used = 0
+            self._probes_passed = 0
+            self._observed_state = settings["state"]
+            self._observed_state_changed_at = settings["state_changed_at"]
+            self._observed_state_version = version
+        return settings
+
     def update_settings(self, **updates):
         updates = {k: v for k, v in updates.items() if k in WRITABLE_SETTINGS}
         if not updates:
@@ -86,6 +137,14 @@ class ShieldBreaker:
             updates["enabled"] = 1 if updates["enabled"] else 0
         if "mode" in updates and updates["mode"] not in ("detect", "block"):
             raise ValueError("Mode must be 'detect' or 'block'.")
+        if "cooldown_initial_s" in updates or "cooldown_max_s" in updates:
+            current = self.settings()
+            initial = int(updates.get("cooldown_initial_s", current["cooldown_initial_s"]))
+            maximum = int(updates.get("cooldown_max_s", current["cooldown_max_s"]))
+            if initial < 1 or maximum < 1:
+                raise ValueError("Cooldown values must be positive seconds.")
+            if maximum < initial:
+                raise ValueError("Maximum cooldown must be at least initial cooldown.")
         if "allowlist" in updates:
             updates["allowlist"] = json.dumps(list(updates["allowlist"]))
         assignments = ", ".join(f"{name} = ?" for name in updates)
@@ -264,6 +323,7 @@ class ShieldBreaker:
         self._log_state(from_state, "open", f"{'Manual trip' if manual else 'Auto trip'}: {reason}", cooldown)
         self._log_guard(None, "breaker", "logged", None, None, "level_2",
                         f"Shield Breaker OPEN for {cooldown}s: {reason}")
+        self._refresh_observed()
         return cooldown
 
     def reset(self, reason="manual reset"):
@@ -276,18 +336,22 @@ class ShieldBreaker:
             self._probes_passed = 0
         if from_state != "closed":
             self._log_state(from_state, "closed", reason, None)
+        self._refresh_observed()
         return self.settings()
 
     def _maybe_half_open(self):
-        settings = self.settings()
+        settings = self._sync_state()
         if settings["state"] != "open" or self._open_since is None:
-            return
+            return settings
         if self.clock() - self._open_since >= int(settings["current_cooldown_s"]):
             with self._lock:
                 self._set_state("half_open")
                 self._probes_used = 0
                 self._probes_passed = 0
             self._log_state("open", "half_open", "Cooldown finished; testing a few requests")
+            self._refresh_observed()
+            settings = self.settings()
+        return settings
 
     # ---------- request path ----------
 
@@ -301,7 +365,7 @@ class ShieldBreaker:
 
     def note_backend(self, latency_ms, ok=True):
         """Called after a forwarded response. Drives half-open and failure trips."""
-        settings = self.settings()
+        settings = self._sync_state()
         with self._lock:
             self._latencies.append((self.clock(), float(latency_ms)))
             while self._latencies and self.clock() - self._latencies[0][0] > int(settings["sustain_s"]):
@@ -332,18 +396,19 @@ class ShieldBreaker:
         current = self.clock() if now is None else now
         reasons = []
         self.prune_blocks()
-        self._maybe_half_open()
-        settings = self.settings()
+        settings = self._maybe_half_open()
         state = settings["state"]
 
         # A closed site wins over per-IP penalties. When the breaker is open
         # nobody is served, including an IP that is still in its own cool-down,
         # so every new request gets the clear 503 page.
         if state == "open":
+            elapsed = max(0.0, current - self._open_since) if self._open_since is not None else 0.0
+            remaining = max(1, math.ceil(int(settings["current_cooldown_s"]) - elapsed))
             return {
                 "decision": "site_open",
                 "reasons": ["Shield Breaker is open while the site cools down."],
-                "retry_after": int(settings["current_cooldown_s"]),
+                "retry_after": remaining,
             }
 
         if self.is_ip_blocked(ip):

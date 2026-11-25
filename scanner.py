@@ -12,7 +12,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from file_discovery import SKIP_DIRS, ProjectTooLarge, check_limits
+from file_discovery import SKIP_DIRS, ProjectTooLarge, check_limits, discover_files
 
 BASE_DIR = Path(__file__).resolve().parent
 BANDIT_TIMEOUT_S = 120
@@ -44,10 +44,24 @@ def _result(state, message=None, tool_version=None, findings=None, files_scanned
 
 
 def _relative(filename, root):
+    """Return a safe project-relative path for scanner output.
+
+    Some tools report paths relative to the scanned root, so resolve those
+    against *root* instead of the process working directory.
+    """
     try:
-        return str(Path(filename).resolve().relative_to(root)).replace("\\", "/")
-    except (ValueError, OSError):
+        root_path = Path(root).resolve()
+        path = Path(filename)
+        if not path.is_absolute():
+            path = root_path / path
+        return str(path.resolve().relative_to(root_path)).replace("\\", "/")
+    except (TypeError, ValueError, OSError):
         return str(filename)
+
+
+def _chunks(items, size):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
 
 
 def _fingerprint(rule_id, rel_path, line):
@@ -84,70 +98,84 @@ def _normalize_bandit_item(item, root):
 
 
 def run_bandit(target_path, options=None):
-    """Run Bandit read-only against a folder and return normalized findings."""
+    """Run Bandit read-only over an explicit list of safe files."""
     root = Path(target_path)
     try:
-        check_limits(root)
+        files, _ = discover_files(root)
     except ProjectTooLarge as error:
         return _result("failed", f"Scan skipped for safety: {error}")
     if importlib.util.find_spec("bandit") is None:
         return _result("skipped", "Bandit is not installed in this environment.")
 
     root = root.resolve()
+    python_files = [path for path in files if path.suffix.lower() == ".py"]
+    if not python_files:
+        return _result("skipped", "No Python files were found to scan.", _package_version("bandit"))
+
     bandit_version = _package_version("bandit")
-    excludes = ",".join(str(root / name) for name in SKIP_DIRS)
-    command = [
-        sys.executable, "-m", "bandit",
-        "-r", str(root), "-f", "json", "-q", "-x", excludes,
-    ]  # an argument list, never a shell string
-
-    try:
-        completed = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=BANDIT_TIMEOUT_S,
-            stdin=subprocess.DEVNULL,
-            cwd=str(BASE_DIR),
-        )
-    except subprocess.TimeoutExpired:
-        return _result("failed", f"Bandit timed out after {BANDIT_TIMEOUT_S} seconds.", bandit_version)
-    except OSError as error:
-        return _result("failed", f"Bandit could not be started ({error.__class__.__name__}).", bandit_version)
-
-    # Bandit exits 0 when clean and 1 when it found issues; anything else is an error.
-    if completed.returncode not in (0, 1):
-        return _result("failed", "Bandit failed: " + completed.stderr.strip()[:500], bandit_version)
-
-    try:
-        data = json.loads(completed.stdout)
-    except json.JSONDecodeError:
-        return _result("failed", "Bandit output could not be read as JSON.", bandit_version)
-    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
-        return _result("failed", "Bandit output had an unexpected format.", bandit_version)
-
-    metrics = data.get("metrics")
-    files_scanned = (
-        len([key for key in metrics if key != "_totals"]) if isinstance(metrics, dict) else 0
-    )
-    if files_scanned == 0 and not data["results"]:
-        return _result("skipped", "No Python files were found to scan.", bandit_version)
-
+    allowed_paths = {_relative(path, root) for path in python_files}
+    files_scanned = 0
     findings = []
-    for item in data["results"]:
-        if not isinstance(item, dict):
-            continue
-        finding = _normalize_bandit_item(item, root)
-        if any(part in SKIP_DIRS for part in Path(finding["file_path"]).parts):
-            continue  # second line of defence for excluded folders
-        findings.append(finding)
+    seen = set()
+    parse_errors = 0
+
+    for batch in _chunks(python_files, 100):
+        command = [
+            sys.executable, "-m", "bandit", "-f", "json", "-q",
+            *(str(path) for path in batch),
+        ]  # an argument list, never a shell string
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=BANDIT_TIMEOUT_S,
+                stdin=subprocess.DEVNULL,
+                cwd=str(BASE_DIR),
+            )
+        except subprocess.TimeoutExpired:
+            return _result("failed", f"Bandit timed out after {BANDIT_TIMEOUT_S} seconds.", bandit_version)
+        except OSError as error:
+            return _result("failed", f"Bandit could not be started ({error.__class__.__name__}).", bandit_version)
+
+        # Bandit exits 0 when clean and 1 when it found issues; anything else is an error.
+        if completed.returncode not in (0, 1):
+            return _result("failed", "Bandit failed: " + completed.stderr.strip()[:500], bandit_version)
+
+        try:
+            data = json.loads(completed.stdout)
+        except json.JSONDecodeError:
+            return _result("failed", "Bandit output could not be read as JSON.", bandit_version)
+        if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+            return _result("failed", "Bandit output had an unexpected format.", bandit_version)
+
+        metrics = data.get("metrics")
+        files_scanned += (
+            len([key for key in metrics if key != "_totals"]) if isinstance(metrics, dict) else 0
+        )
+        errors = data.get("errors")
+        parse_errors += len(errors) if isinstance(errors, list) else 0
+
+        for item in data["results"]:
+            if not isinstance(item, dict):
+                continue
+            finding = _normalize_bandit_item(item, root)
+            # Defence in depth: never report a path outside the safe file list.
+            if finding["file_path"] not in allowed_paths:
+                continue
+            fingerprint = finding["fingerprint"]
+            if fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            findings.append(finding)
+            if len(findings) >= MAX_FINDINGS:
+                break
         if len(findings) >= MAX_FINDINGS:
             break
 
     notes = []
-    errors = data.get("errors")
-    if isinstance(errors, list) and errors:
-        notes.append(f"{len(errors)} file(s) could not be parsed by Bandit.")
+    if parse_errors:
+        notes.append(f"{parse_errors} file(s) could not be parsed by Bandit.")
     if len(findings) >= MAX_FINDINGS:
         notes.append(f"Result list was cut at {MAX_FINDINGS} findings.")
     return _result("succeeded", " ".join(notes) or None, bandit_version, findings, files_scanned)

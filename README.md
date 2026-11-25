@@ -23,10 +23,12 @@ paid service is needed, and the dashboard listens on `127.0.0.1` only.
 - File count / size / depth limits; symlinks and virtual environments are skipped
 - Finding fingerprints, status history, remediation notes and rescan comparison
 - Offline Flask dashboard with Jinja templates, local CSS and CSRF-protected forms
-- Guard reverse proxy (aiohttp) with detection rules, per-IP rate limiting, security headers
+- Guard reverse proxy (aiohttp) with detection rules, per-IP rate limiting, security headers, and unchanged forwarding of encoded URLs
 - Two-level Shield Breaker with automatic half-open recovery, manual trip/reset and allowlist
-- 70 passing tests + 1 intentional skip (the live dependency scan)
+- 86 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
 - End-to-end verified with real processes: 36 Guard checks and 13 Audit checks passed
+- Scanners receive an explicit safe file list: symlinks, junctions and paths resolving outside the project are never read
+- Dashboard state changes are synchronized with a running Guard; `Retry-After` shows the remaining cooldown
 
 ---
 
@@ -42,6 +44,7 @@ python -m pytest -q
 ```
 
 Python 3.14.0 is the development version. All packages are free and open source.
+`python-docx` is only used to generate the Word report; the app and tests do not import it.
 
 ---
 

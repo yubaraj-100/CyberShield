@@ -77,6 +77,6 @@ def scan_report_markdown(conn, scan_id):
 def markdown_response(text, filename):
     return Response(
         text,
-        mimetype="text/markdown; charset=utf-8",
+        mimetype="text/markdown",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

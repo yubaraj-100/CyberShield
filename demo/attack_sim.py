@@ -6,6 +6,7 @@ logs and blocks. It never targets a remote site.
 import argparse
 import sys
 import time
+from urllib.parse import urlparse
 
 import requests
 
@@ -18,6 +19,17 @@ TESTS = [
     ("scanner user-agent", "/"),
 ]
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def is_local_url(url):
+    """Only allow real localhost hosts, not lookalike hostnames."""
+    parsed = urlparse(url)
+    return (
+        parsed.scheme in ("http", "https")
+        and parsed.hostname in LOCAL_HOSTS
+    )
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="CyberShield localhost attack simulation")
@@ -27,7 +39,7 @@ def main(argv=None):
                         help="number of rapid requests for the rate-limit test")
     args = parser.parse_args(argv)
 
-    if "127.0.0.1" not in args.url and "localhost" not in args.url:
+    if not is_local_url(args.url):
         parser.error("This simulator is for localhost only.")
 
     session = requests.Session()
