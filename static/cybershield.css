@@ -112,16 +112,18 @@ body::after {
 .brand-mark {
   display: inline-grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 1px solid var(--accent);
-  clip-path: var(--clip);
-  background: rgba(0, 255, 163, 0.08);
-  color: var(--accent);
-  font-size: 0.74rem;
-  letter-spacing: 0.08em;
-  box-shadow: inset 0 0 14px rgba(0, 255, 163, 0.22), 0 0 14px rgba(0, 255, 163, 0.16);
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  filter: drop-shadow(0 0 9px rgba(0, 255, 163, 0.32));
 }
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.18s ease;
+}
+.brand:hover .brand-mark img { transform: scale(1.07); }
 .brand-text { text-shadow: 0 0 12px rgba(0, 255, 163, 0.32); }
 .brand:hover .brand-text { animation: brand-glitch 0.45s steps(2, end) infinite; }
 

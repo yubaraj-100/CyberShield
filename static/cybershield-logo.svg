@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">CyberShield logo</title>
+  <desc id="desc">A neon shield with a crosshair circuit core.</desc>
+  <defs>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9dffd7"/>
+      <stop offset=".55" stop-color="#00ffa3"/>
+      <stop offset="1" stop-color="#00b7ff"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="1.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Outer shield -->
+  <path d="M32 4 56 12.5V30c0 13.6-9.8 24.4-24 30C17.8 54.4 8 43.6 8 30V12.5Z"
+        fill="#04140f" stroke="url(#edge)" stroke-width="2.4" stroke-linejoin="round"
+        filter="url(#glow)"/>
+
+  <!-- Inner shield trace -->
+  <path d="M32 9.5 51 16.4V30c0 11-7.9 20-19 24.8C20.9 50 13 41 13 30V16.4Z"
+        fill="none" stroke="#00ffa3" stroke-opacity=".26" stroke-width="1"/>
+
+  <!-- Circuit crosshair -->
+  <g stroke="#20d9ff" stroke-width="1.7" stroke-linecap="round">
+    <path d="M32 18v6M32 40v7M18 31h7M39 31h8"/>
+  </g>
+  <g fill="#00ffa3">
+    <circle cx="32" cy="31" r="7.2" fill="none" stroke="#00ffa3" stroke-width="1.7"/>
+    <circle cx="32" cy="31" r="2.1"/>
+    <circle cx="18" cy="31" r="1.4"/>
+    <circle cx="47" cy="31" r="1.4"/>
+    <circle cx="32" cy="18" r="1.4"/>
+    <circle cx="32" cy="47" r="1.4"/>
+  </g>
+
+  <!-- Scan slice and corner nodes -->
+  <path d="M22 44 43 20" stroke="#9dffd7" stroke-opacity=".38" stroke-width="1"/>
+  <rect x="14.5" y="14" width="3" height="3" fill="#20d9ff" opacity=".8"/>
+  <rect x="46.5" y="14" width="3" height="3" fill="#20d9ff" opacity=".8"/>
+  <rect x="14.5" y="40" width="2.4" height="2.4" fill="#00ffa3" opacity=".55"/>
+</svg>

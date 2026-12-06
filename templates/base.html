@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>{% block title %}CyberShield{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='cybershield-logo.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='cybershield.css') }}">
 </head>
 <body>
@@ -13,7 +14,7 @@
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="{{ url_for('dashboard.index') if current_windows_user else url_for('auth.login') }}">
-        <span class="brand-mark">CS</span>
+        <span class="brand-mark"><img src="{{ url_for('static', filename='cybershield-logo.svg') }}" alt="CyberShield logo" width="42" height="42"></span>
         <span class="brand-text">Cyber//Shield</span>
       </a>
       {% if current_windows_user %}
