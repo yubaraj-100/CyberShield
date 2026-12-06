@@ -1,9 +1,15 @@
 {% extends "base.html" %}
-{% block title %}CyberShield · Dashboard{% endblock %}
+{% block title %}CyberShield · Security overview{% endblock %}
 {% block content %}
 <section class="hero">
-  <h1>Security overview</h1>
-  <p class="muted">Audit findings and guard events from this machine only. Nothing is uploaded.</p>
+  <p class="kicker">// Security operations center</p>
+  <div class="hero-head">
+    <h1>Security overview</h1>
+    <span class="badge badge-{{ 'critical' if threat_level in ('critical', 'high') else 'completed' }}">
+      threat level: {{ threat_level }}
+    </span>
+  </div>
+  <p class="muted">Audit findings and Guard telemetry from this machine only. Nothing is uploaded.</p>
 </section>
 
 <section class="cards">
@@ -13,28 +19,57 @@
   <div class="card"><span class="card-number">{{ counts.events }}</span><span>Guard events</span></div>
 </section>
 
-<section class="panel">
-  <div class="panel-head">
-    <h2>Recent scans</h2>
-    <a class="button button-small" href="{{ url_for('dashboard.projects') }}">Manage projects</a>
-  </div>
-  {% if recent_scans %}
-  <table>
-    <thead><tr><th>Scan</th><th>Project</th><th>Status</th><th>Files</th><th>Created</th></tr></thead>
-    <tbody>
-      {% for s in recent_scans %}
-      <tr>
-        <td><a href="{{ url_for('dashboard.scan', scan_id=s.id) }}">#{{ s.id }}</a></td>
-        <td>{{ s.project_name }}</td>
-        <td><span class="badge badge-{{ s.status }}">{{ s.status }}</span></td>
-        <td>{{ s.files_scanned }}</td>
-        <td class="muted">{{ s.created_at }}</td>
-      </tr>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Recent scans</h2>
+      <a class="button button-small" href="{{ url_for('dashboard.projects') }}">Manage projects</a>
+    </div>
+    {% if recent_scans %}
+    <table>
+      <thead><tr><th>Scan</th><th>Project</th><th>Status</th><th>Files</th><th>Created</th></tr></thead>
+      <tbody>
+        {% for s in recent_scans %}
+        <tr>
+          <td><a href="{{ url_for('dashboard.scan', scan_id=s.id) }}">#{{ s.id }}</a></td>
+          <td>{{ s.project_name }}</td>
+          <td><span class="badge badge-{{ s.status }}">{{ s.status }}</span></td>
+          <td>{{ s.files_scanned }}</td>
+          <td class="muted">{{ s.created_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="muted">No scans yet. Add a project and start your first scan.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Threat signals</h2>
+      <a class="button button-small" href="{{ url_for('dashboard.events') }}">Open feed</a>
+    </div>
+    {% if recent_threats %}
+    <ul class="feed-list">
+      {% for e in recent_threats %}
+      <li class="feed-item risk-{{ e.risk }}">
+        <span class="risk-badge risk-{{ e.risk }}">{{ e.risk_label }}</span>
+        <div class="feed-main">
+          <span class="feed-rule">{{ e.rule_label }}</span>
+          <span class="feed-meta">
+            {{ e.source_ip or 'local' }} &middot;
+            {{ e.method or '—' }} {{ e.path or '—' }}
+          </span>
+        </div>
+        <span class="feed-meta">{{ e.occurred_at[11:19] }}</span>
+      </li>
       {% endfor %}
-    </tbody>
-  </table>
-  {% else %}
-    <p class="muted">No scans yet. Add a project and start your first scan.</p>
-  {% endif %}
-</section>
+    </ul>
+    {% else %}
+    <p class="empty-terminal">No hostile signals recorded</p>
+    {% endif %}
+    <p class="muted">Latest six Guard signals. Local lab traffic only.</p>
+  </section>
+</div>
 {% endblock %}

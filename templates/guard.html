@@ -8,21 +8,60 @@
   <a class="button" href="{{ url_for('dashboard.projects') }}">Add a project</a>
 </section>
 {% else %}
-<section class="panel">
-  <p class="muted"><a href="{{ url_for('dashboard.project', project_id=project.id) }}">{{ project.name }}</a> / Guard</p>
-  <h1>Guard &amp; Shield Breaker
-    <span class="badge badge-{{ state.state }}">{{ state.state }}</span>
-    <span class="badge badge-{{ state.mode }}">{{ state.mode }}</span>
-  </h1>
-  <p class="muted">
-    Master switch: <strong>{{ 'ON' if state.enabled else 'OFF' }}</strong> &middot;
-    current cooldown: {{ state.current_cooldown_s }}s &middot;
-    last change: {{ state.state_changed_at }}
-  </p>
+<section class="panel threat-hero">
+  <p class="kicker">// Shield Breaker control surface // project {{ project.id }}</p>
+  <div class="threat-hero-head">
+    <div>
+      <p class="muted"><a href="{{ url_for('dashboard.project', project_id=project.id) }}">{{ project.name }}</a> / Guard</p>
+      <h1>Guard &amp; Shield Breaker</h1>
+      <p class="muted">
+        Master switch: <strong>{{ 'ON' if state.enabled else 'OFF' }}</strong> &middot;
+        mode: <strong>{{ state.mode }}</strong> &middot;
+        last change: {{ state.state_changed_at }}
+      </p>
+    </div>
+    <div class="account-box">
+      <span class="badge badge-{{ state.state }}">state: {{ state.state }}</span>
+      <span class="badge badge-{{ state.mode }}">mode: {{ state.mode }}</span>
+    </div>
+  </div>
+
+  <div class="hud-grid">
+    <div class="hud-cell">
+      <span class="hud-label">Breaker state</span>
+      <span class="hud-value state-{{ state.state }}">{{ state.state }}</span>
+    </div>
+    <div class="hud-cell">
+      <span class="hud-label">Cooldown</span>
+      <span class="hud-value">{{ state.current_cooldown_s }}s</span>
+    </div>
+    <div class="hud-cell">
+      <span class="hud-label">Blocked IPs</span>
+      <span class="hud-value">{{ blocked|length }}</span>
+    </div>
+    <div class="hud-cell">
+      <span class="hud-label">Detected requests</span>
+      <span class="hud-value">{{ suspicious|length }}</span>
+    </div>
+  </div>
+
+  <div class="threat-banner threat-{{ threat_level }}">
+    <span class="threat-banner-icon" aria-hidden="true">!</span>
+    <div>
+      {% if threat_counts.critical or threat_counts.high %}
+      <strong>ACTIVE HOSTILE TRAFFIC</strong>
+      <span>{{ threat_counts.critical }} critical and {{ threat_counts.high }} high-risk requests detected for this project.</span>
+      {% else %}
+      <strong>NO HIGH-RISK TRAFFIC</strong>
+      <span>No critical or high-risk request is recorded for this project.</span>
+      {% endif %}
+    </div>
+  </div>
+
   <form method="post" class="inline-form">
     {{ action_form.hidden_tag() }}
-    {{ action_form.trip(class="button") }}
-    {{ action_form.reset(class="button") }}
+    {{ action_form.trip(class="button button-danger") }}
+    {{ action_form.reset(class="button button-ok") }}
   </form>
   <p class="muted">
     Manual trip closes the site to new requests. The protected application and its database are never stopped.
@@ -55,13 +94,16 @@
 </section>
 
 <section class="panel">
-  <h2>Currently blocked IPs</h2>
+  <div class="panel-head">
+    <h2>Currently blocked IPs</h2>
+    <span class="muted">{{ blocked|length }} active</span>
+  </div>
   {% if blocked %}
   <table>
     <thead><tr><th>IP</th><th>Reason</th><th>Expires</th></tr></thead>
-    <tbody>{% for b in blocked %}<tr><td>{{ b.ip }}</td><td>{{ b.reason }}</td><td>{{ b.expires_at }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for b in blocked %}<tr><td class="path">{{ b.ip }}</td><td>{{ b.reason }}</td><td class="muted">{{ b.expires_at }}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="muted">No IPs are blocked right now.</p>{% endif %}
+  {% else %}<p class="empty-terminal">No IPs are blocked right now</p>{% endif %}
 </section>
 
 <section class="panel">
@@ -71,17 +113,33 @@
     <thead><tr><th>When</th><th>From</th><th>To</th><th>Reason</th><th>Cooldown</th></tr></thead>
     <tbody>{% for t in transitions %}<tr><td class="muted">{{ t.occurred_at }}</td><td>{{ t.from_state }}</td><td>{{ t.to_state }}</td><td>{{ t.reason }}</td><td>{{ t.cooldown_s or '—' }}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="muted">No state changes yet.</p>{% endif %}
+  {% else %}<p class="empty-terminal">No state changes yet</p>{% endif %}
 </section>
 
 <section class="panel">
-  <h2>Recently detected requests</h2>
+  <div class="panel-head">
+    <h2>Recently detected requests</h2>
+    <a class="button button-small" href="{{ url_for('dashboard.events') }}">Open threat feed</a>
+  </div>
   {% if suspicious %}
   <table>
-    <thead><tr><th>When</th><th>Rule</th><th>IP</th><th>Path</th><th>Detail</th></tr></thead>
-    <tbody>{% for e in suspicious %}<tr><td class="muted">{{ e.occurred_at }}</td><td>{{ e.rule_id }}</td><td>{{ e.source_ip }}</td><td class="path">{{ e.path }}</td><td>{{ e.detail }}</td></tr>{% endfor %}</tbody>
+    <thead><tr><th>Risk</th><th>When</th><th>Signal</th><th>IP</th><th>Path</th></tr></thead>
+    <tbody>
+      {% for e in suspicious %}
+      <tr class="event-row risk-{{ e.risk }}">
+        <td><span class="risk-badge risk-{{ e.risk }}">{{ e.risk_label }}</span></td>
+        <td class="event-time">{{ e.occurred_at[0:10] }}<br>{{ e.occurred_at[11:19] }}</td>
+        <td class="event-signal">
+          <strong>{{ e.rule_label }}</strong><br>
+          <span class="event-detail">{{ e.detail or e.event_label }}</span>
+        </td>
+        <td>{{ e.source_ip or '—' }}</td>
+        <td class="path event-path">{{ e.path or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
   </table>
-  {% else %}<p class="muted">No suspicious requests logged yet.</p>{% endif %}
+  {% else %}<p class="empty-terminal">No suspicious requests logged yet</p>{% endif %}
 </section>
 {% endif %}
 {% endblock %}

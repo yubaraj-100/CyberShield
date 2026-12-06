@@ -1,28 +1,97 @@
 {% extends "base.html" %}
-{% block title %}Guard events · CyberShield{% endblock %}
+{% block title %}CyberShield · Threat feed{% endblock %}
 {% block content %}
+<section class="panel threat-hero">
+  <p class="kicker">// Guard telemetry // latest {{ total_events }} signals</p>
+  <div class="threat-hero-head">
+    <div>
+      <h1>Threat feed <span class="badge badge-completed">live</span></h1>
+      <p class="muted">
+        Every suspicious request, rate-limit block and Shield Breaker event.
+        Paths only: no query strings, bodies, cookies or secrets.
+      </p>
+    </div>
+  </div>
+
+  <div class="threat-banner threat-{{ threat_level }}">
+    <span class="threat-banner-icon" aria-hidden="true">!</span>
+    <div>
+      {% if risk_counts.critical or risk_counts.high %}
+      <strong>HOSTILE SIGNALS DETECTED</strong>
+      <span>
+        {{ risk_counts.critical }} critical and {{ risk_counts.high }} high-risk
+        signals in this window. Red rows are exploit patterns or enforced blocks.
+      </span>
+      {% elif total_events %}
+      <strong>PERIMETER QUIET</strong>
+      <span>No critical or high-risk signal in this window. Low-level telemetry is still visible below.</span>
+      {% else %}
+      <strong>NO TELEMETRY YET</strong>
+      <span>Guard has not recorded a request. Start the proxy and generate local test traffic.</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="threat-stats" aria-label="Signals by risk level">
+    {% for level, label in [('critical', 'Critical'), ('high', 'High'), ('medium', 'Medium'), ('low', 'Low'), ('info', 'Info')] %}
+    <a class="threat-stat stat-{{ level }} {{ 'active' if risk_filter == level }}"
+       href="{{ url_for('dashboard.events', risk=level) }}">
+      <span class="threat-count">{{ risk_counts[level] }}</span>
+      <span class="threat-label">{{ label }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <div class="filter-bar">
+    <span>Filter:</span>
+    <a class="filter-chip {{ 'active' if risk_filter == 'all' }}" href="{{ url_for('dashboard.events') }}">All signals</a>
+    {% for level, label in [('critical', 'Critical'), ('high', 'High'), ('medium', 'Medium'), ('low', 'Low'), ('info', 'Info')] %}
+    <a class="filter-chip {{ 'active' if risk_filter == level }}" href="{{ url_for('dashboard.events', risk=level) }}">{{ label }}</a>
+    {% endfor %}
+  </div>
+</section>
+
 <section class="panel">
-  <h1>Guard events</h1>
-  <p class="muted">Every logged request and block. Paths only: no query strings, bodies, cookies or secrets.</p>
+  <div class="panel-head">
+    <h2>Event log{% if risk_filter != 'all' %} // {{ risk_filter }}{% endif %}</h2>
+    <span class="muted">{{ events|length }} shown</span>
+  </div>
+
   {% if events %}
   <table>
-    <thead><tr><th>When</th><th>Project</th><th>Type</th><th>Action</th><th>Source IP</th><th>Method</th><th>Path</th></tr></thead>
+    <thead>
+      <tr>
+        <th>Risk</th>
+        <th>Time</th>
+        <th>Project</th>
+        <th>Source</th>
+        <th>Request</th>
+        <th>Signal</th>
+        <th>Action</th>
+      </tr>
+    </thead>
     <tbody>
       {% for e in events %}
-      <tr>
-        <td class="muted">{{ e.occurred_at }}</td>
+      <tr class="event-row risk-{{ e.risk }}">
+        <td><span class="risk-badge risk-{{ e.risk }}" title="{{ e.event_label }}">{{ e.risk_label }}</span></td>
+        <td class="event-time">{{ e.occurred_at[0:10] }}<br>{{ e.occurred_at[11:19] }}</td>
         <td>{{ e.project_name or '—' }}</td>
-        <td>{{ e.event_type }}</td>
-        <td><span class="badge badge-{{ e.action }}">{{ e.action }}</span></td>
         <td>{{ e.source_ip or '—' }}</td>
-        <td>{{ e.method or '—' }}</td>
-        <td class="path">{{ e.path or '—' }}</td>
+        <td>
+          <span class="event-method">{{ e.method or '—' }}</span>
+          <span class="path event-path">{{ e.path or '—' }}</span>
+        </td>
+        <td class="event-signal">
+          <strong>{{ e.rule_label }}</strong><br>
+          <span class="event-detail">{{ e.detail or e.event_label }}</span>
+        </td>
+        <td><span class="badge badge-{{ e.action }}">{{ e.action }}</span></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% else %}
-  <p class="muted">No events recorded yet.</p>
+  <p class="empty-terminal">No signals match this filter</p>
   {% endif %}
 </section>
 {% endblock %}

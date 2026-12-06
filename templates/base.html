@@ -3,27 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <title>{% block title %}CyberShield{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='cybershield.css') }}">
 </head>
 <body>
+  <div class="scan-sweep" aria-hidden="true"></div>
+
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="{{ url_for('dashboard.index') if current_windows_user else url_for('auth.login') }}">
         <span class="brand-mark">CS</span>
-        <span>CyberShield</span>
+        <span class="brand-text">Cyber//Shield</span>
       </a>
       {% if current_windows_user %}
-      <nav>
-        <a href="{{ url_for('dashboard.projects') }}">Projects</a>
-        <a href="{{ url_for('dashboard.guard_index') }}">Guard</a>
-        <a href="{{ url_for('dashboard.events') }}">Events</a>
-        <a href="{{ url_for('health_check') }}">Health</a>
+      <nav aria-label="Main navigation">
+        <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if request.endpoint == 'dashboard.index' }}">Overview</a>
+        <a href="{{ url_for('dashboard.projects') }}" class="{{ 'active' if request.endpoint in ('dashboard.projects', 'dashboard.project', 'dashboard.scan', 'dashboard.finding', 'dashboard.compare') }}">Projects</a>
+        <a href="{{ url_for('dashboard.guard_index') }}" class="{{ 'active' if request.endpoint in ('dashboard.guard_index', 'dashboard.guard_controls') }}">Guard</a>
+        <a href="{{ url_for('dashboard.events') }}" class="{{ 'active' if request.endpoint == 'dashboard.events' }}">Threat feed</a>
+        <a href="{{ url_for('health_check') }}" class="{{ 'active' if request.endpoint == 'health_check' }}">Health</a>
       </nav>
       <div class="account-box">
-        <span class="account-name" title="Signed-in account">
-          {{ current_windows_user }}
-        </span>
+        <span class="account-name" title="Signed-in account">{{ current_windows_user }}</span>
         <form method="post" action="{{ url_for('auth.logout') }}" class="logout-form">
           {{ logout_form.hidden_tag() }}
           {{ logout_form.submit(class="button button-small") }}
@@ -32,6 +34,17 @@
       {% endif %}
     </div>
   </header>
+
+  <div class="system-strip">
+    <div class="container strip-inner">
+      <span class="strip-item"><span class="led"></span> LOCAL NODE // 127.0.0.1</span>
+      <span class="strip-item">AIR-GAPPED // NO TELEMETRY LEAVES THIS MACHINE</span>
+      <span class="strip-item">
+        {{ 'SESSION ACTIVE' if current_windows_user else 'AUTH REQUIRED' }}
+        &middot; <span data-live-clock>--:--:--</span>
+      </span>
+    </div>
+  </div>
 
   <main class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -47,7 +60,9 @@
   </main>
 
   <footer class="site-footer container">
-    CyberShield &middot; local security auditing &amp; protection &middot; works offline
+    CyberShield &middot; local security auditing and protection &middot; every byte stays on this machine
   </footer>
+
+  <script src="{{ url_for('static', filename='cybershield.js') }}" defer></script>
 </body>
 </html>

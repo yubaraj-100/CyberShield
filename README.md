@@ -180,7 +180,7 @@ visitor -> Guard (:8080) -> protected app (:5001)
 python demo\attack_sim.py --url http://127.0.0.1:8080
 ```
 
-Then look at the **Guard** page and **Events** page in the dashboard.
+Then look at the **Guard** page and **Threat feed** page in the dashboard.
 
 ### Modes
 
@@ -264,7 +264,7 @@ tests/             pytest suite (isolated temporary database per test)
 2. Show the dashboard and a completed scan with a secret and a Bandit finding.
 3. Show a finding's status history and the Markdown report.
 4. Start the demo app and Guard.
-5. Run the attack simulator in **detect** mode; show the Events page.
+5. Run the attack simulator in **detect** mode; show the Threat feed page.
 6. Switch to **block** mode in the Guard page; rerun the burst test.
 7. Show the `429` blocks and `503` breaker page, then use **Manual reset**.
 

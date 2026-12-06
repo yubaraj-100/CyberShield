@@ -36,6 +36,43 @@ def _settings(pid):
         conn.close()
 
 
+def _event(pid, event_type, rule_id, action="logged", path="/probe"):
+    conn = db.get_db_connection()
+    try:
+        conn.execute(
+            """INSERT INTO guard_events
+               (project_id, event_type, action, source_ip, method, path, rule_id, detail)
+               VALUES (?, ?, ?, '127.0.0.1', 'GET', ?, ?, 'test event')""",
+            (pid, event_type, action, path, rule_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_events_page_marks_high_risk_rows_and_filters(client, project_id):
+    _event(project_id, "suspicious_request", "path_traversal")
+    _event(project_id, "suspicious_request", "scanner_user_agent")
+    _event(project_id, "api_access", None)
+
+    page = client.get("/events")
+    assert page.status_code == 200
+    assert b"risk-critical" in page.data
+    assert b"PATH TRAVERSAL" in page.data
+    assert b"risk-medium" in page.data
+    assert b"risk-info" in page.data
+
+    critical = client.get("/events?risk=critical")
+    assert critical.status_code == 200
+    assert b"PATH TRAVERSAL" in critical.data
+    assert b"AUTOMATED SCANNER" not in critical.data
+
+    fallback = client.get("/events?risk=not-a-level")
+    assert fallback.status_code == 200
+    assert b"PATH TRAVERSAL" in fallback.data
+    assert b"AUTOMATED SCANNER" in fallback.data
+
+
 def _post(client, pid, data):
     return client.post(f"/guard/{pid}", data=data, follow_redirects=True)
 

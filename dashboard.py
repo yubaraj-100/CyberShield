@@ -23,6 +23,99 @@ from services import (
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
+# Guard events are stored with the rule that matched, not a severity. The
+# dashboard derives a display-only risk level from the rule and the action.
+RISK_LEVELS = ("critical", "high", "medium", "low", "info")
+RISK_RANK = {level: index for index, level in enumerate(RISK_LEVELS)}
+EVENT_LABELS = {
+    "api_access": "API ACCESS",
+    "suspicious_request": "SUSPICIOUS REQUEST",
+    "rate_limit": "RATE LIMIT",
+    "breaker": "BREAKER EVENT",
+}
+RULE_LABELS = {
+    "path_traversal": "PATH TRAVERSAL",
+    "sqli_union": "SQL INJECTION / UNION",
+    "sqli_or_tautology": "SQL INJECTION / TAUTOLOGY",
+    "xss_script": "CROSS-SITE SCRIPTING",
+    "sensitive_file": "SENSITIVE FILE PROBE",
+    "scanner_user_agent": "AUTOMATED SCANNER",
+    "command_injection": "COMMAND INJECTION",
+    "oversized_query": "OVERSIZED QUERY",
+    "level_1": "PER-IP RATE LIMIT",
+    "level_2": "SITE BREAKER",
+}
+CRITICAL_RULES = frozenset({
+    "path_traversal",
+    "sqli_union",
+    "sqli_or_tautology",
+    "xss_script",
+    "command_injection",
+})
+HIGH_RULES = frozenset({"sensitive_file"})
+MEDIUM_RULES = frozenset({"scanner_user_agent"})
+LOW_RULES = frozenset({"oversized_query"})
+
+
+def classify_guard_event(event):
+    """Return a dict copy of one Guard event with display risk metadata."""
+    row = dict(event)
+    event_type = row.get("event_type") or ""
+    rule_id = row.get("rule_id") or ""
+    action = row.get("action") or "logged"
+
+    if event_type == "breaker":
+        risk = "critical"
+    elif event_type == "rate_limit":
+        risk = "high"
+    elif event_type == "suspicious_request":
+        if rule_id in CRITICAL_RULES:
+            risk = "critical"
+        elif rule_id in HIGH_RULES:
+            risk = "high"
+        elif rule_id in MEDIUM_RULES:
+            risk = "medium"
+        elif rule_id in LOW_RULES:
+            risk = "low"
+        else:
+            risk = "medium"
+    elif event_type == "api_access":
+        risk = "info"
+    else:
+        risk = "medium"
+
+    if action == "blocked" and risk != "info":
+        risk = {"low": "medium", "medium": "high", "high": "critical"}.get(
+            risk, risk
+        )
+
+    row["risk"] = risk
+    row["risk_label"] = risk.upper()
+    row["event_label"] = EVENT_LABELS.get(
+        event_type, event_type.replace("_", " ").upper()
+    )
+    row["rule_label"] = RULE_LABELS.get(
+        rule_id, rule_id.replace("_", " ").upper() if rule_id else row["event_label"]
+    )
+    row["is_high_risk"] = risk in ("critical", "high")
+    return row
+
+
+def _risk_counts(events):
+    return {
+        level: sum(1 for event in events if event["risk"] == level)
+        for level in RISK_LEVELS
+    }
+
+
+def _overall_threat_level(counts):
+    if not any(counts.values()):
+        return "quiet"
+    for level in RISK_LEVELS:
+        if counts.get(level):
+            return level
+    return "quiet"
+
 
 def _db():
     """Reuse the request's connection so the teardown handler can close it."""
@@ -50,10 +143,23 @@ def index():
            FROM scans s JOIN projects p ON p.id = s.project_id
            ORDER BY s.id DESC LIMIT 8"""
     ).fetchall()
+    recent_threats = [
+        classify_guard_event(row)
+        for row in conn.execute(
+            """SELECT e.*, p.name AS project_name
+               FROM guard_events e LEFT JOIN projects p ON p.id = e.project_id
+               WHERE e.event_type != 'api_access'
+               ORDER BY e.id DESC LIMIT 6"""
+        ).fetchall()
+    ]
+    threat_counts = _risk_counts(recent_threats)
     return render_template(
         "index.html",
         counts=_counts(conn),
         recent_scans=recent_scans,
+        recent_threats=recent_threats,
+        threat_counts=threat_counts,
+        threat_level=_overall_threat_level(threat_counts),
     )
 
 
@@ -202,12 +308,30 @@ def finding(finding_id):
 
 @dashboard_bp.route("/events")
 def events():
+    risk_filter = (request.args.get("risk") or "all").lower()
+    if risk_filter not in RISK_LEVELS:
+        risk_filter = "all"
+
     rows = _db().execute(
         """SELECT e.*, p.name AS project_name
            FROM guard_events e LEFT JOIN projects p ON p.id = e.project_id
            ORDER BY e.id DESC LIMIT 200"""
     ).fetchall()
-    return render_template("events.html", events=rows)
+    all_events = [classify_guard_event(row) for row in rows]
+    risk_counts = _risk_counts(all_events)
+    visible_events = (
+        all_events
+        if risk_filter == "all"
+        else [event for event in all_events if event["risk"] == risk_filter]
+    )
+    return render_template(
+        "events.html",
+        events=visible_events,
+        risk_counts=risk_counts,
+        risk_filter=risk_filter,
+        total_events=len(all_events),
+        threat_level=_overall_threat_level(risk_counts),
+    )
 
 
 @dashboard_bp.route("/guard")
@@ -283,12 +407,16 @@ def guard_controls(project_id):
         "SELECT * FROM breaker_events WHERE project_id = ? ORDER BY id DESC LIMIT 30",
         (project_id,),
     ).fetchall()
-    suspicious = conn.execute(
-        """SELECT * FROM guard_events
-           WHERE project_id = ? AND event_type = 'suspicious_request'
-           ORDER BY id DESC LIMIT 50""",
-        (project_id,),
-    ).fetchall()
+    suspicious = [
+        classify_guard_event(row)
+        for row in conn.execute(
+            """SELECT * FROM guard_events
+               WHERE project_id = ? AND event_type = 'suspicious_request'
+               ORDER BY id DESC LIMIT 50""",
+            (project_id,),
+        ).fetchall()
+    ]
+    threat_counts = _risk_counts(suspicious)
     return render_template(
         "guard.html",
         project=project,
@@ -299,4 +427,6 @@ def guard_controls(project_id):
         blocked=blocked,
         transitions=transitions,
         suspicious=suspicious,
+        threat_counts=threat_counts,
+        threat_level=_overall_threat_level(threat_counts),
     )
