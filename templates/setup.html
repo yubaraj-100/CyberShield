@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}CyberShield — Local password setup{% endblock %}
+{% block content %}
+<section class="panel login-panel">
+  <h1>Create a CyberShield local password</h1>
+  <p class="muted">
+    Use this once if your Windows account signs in with a Microsoft account.
+    Windows validates those passwords online, so the offline LogonUserW check
+    cannot verify them. This local password is separate from your Windows
+    password. CyberShield stores only a salted PBKDF2-SHA256 hash, never the
+    plain password.
+  </p>
+  <p class="muted">
+    This page is available only until the first local password is created and
+    only from this machine (<strong>{{ suggested_user }}</strong>).
+  </p>
+
+  <form method="post" class="login-form">
+    {{ form.hidden_tag() }}
+    {% if form.csrf_token is defined %}
+      {% for error in form.csrf_token.errors %}
+        <span class="field-error">{{ error }}</span>
+      {% endfor %}
+    {% endif %}
+
+    <label for="{{ form.username.id }}">
+      {{ form.username.label.text }}
+      {{ form.username(autocomplete="username", spellcheck="false") }}
+    </label>
+    {% for error in form.username.errors %}
+      <span class="field-error">{{ error }}</span>
+    {% endfor %}
+
+    <label for="{{ form.new_password.id }}">
+      {{ form.new_password.label.text }}
+      {{ form.new_password(autocomplete="new-password") }}
+    </label>
+    {% for error in form.new_password.errors %}
+      <span class="field-error">{{ error }}</span>
+    {% endfor %}
+    <p class="muted login-hint">Use at least 12 characters.</p>
+
+    <label for="{{ form.confirm_password.id }}">
+      {{ form.confirm_password.label.text }}
+      {{ form.confirm_password(autocomplete="new-password") }}
+    </label>
+    {% for error in form.confirm_password.errors %}
+      <span class="field-error">{{ error }}</span>
+    {% endfor %}
+
+    {{ form.submit(class="button") }}
+  </form>
+
+  <p class="muted login-hint">
+    <a href="{{ url_for('auth.login') }}">Back to sign in</a>
+  </p>
+</section>
+{% endblock %}

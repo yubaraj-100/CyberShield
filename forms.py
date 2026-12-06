@@ -4,17 +4,35 @@ from wtforms import (
     BooleanField, HiddenField, IntegerField, PasswordField, SelectField,
     StringField, SubmitField, TextAreaField,
 )
-from wtforms.validators import DataRequired, Length, NumberRange, Optional
+from wtforms.validators import DataRequired, EqualTo, Length, NumberRange, Optional
 
 
 class WindowsLoginForm(FlaskForm):
     username = StringField(
-        "Windows username", validators=[DataRequired(), Length(max=200)]
+        "Username", validators=[DataRequired(), Length(max=200)]
     )
     password = PasswordField(
-        "Windows password", validators=[DataRequired(), Length(max=500)]
+        "Password", validators=[DataRequired(), Length(max=500)]
     )
-    submit = SubmitField("Sign in with Windows")
+    submit = SubmitField("Sign in")
+
+
+class LocalSetupForm(FlaskForm):
+    username = StringField(
+        "CyberShield username", validators=[DataRequired(), Length(max=200)]
+    )
+    new_password = PasswordField(
+        "New local password",
+        validators=[DataRequired(), Length(min=12, max=500)],
+    )
+    confirm_password = PasswordField(
+        "Confirm password",
+        validators=[
+            DataRequired(),
+            EqualTo("new_password", message="The passwords do not match."),
+        ],
+    )
+    submit = SubmitField("Create local password")
 
 
 class LogoutForm(FlaskForm):

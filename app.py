@@ -16,6 +16,7 @@ logger = logging.getLogger("cybershield")
 app = Flask(__name__)
 app.config.setdefault("GUARD_LOGGING_ENABLED", True)
 app.config.setdefault("AUTH_REQUIRED", True)
+app.config.setdefault("AUTH_SETUP_ALLOWED", True)
 app.config.setdefault("LOGIN_MAX_FAILURES", 5)
 app.config.setdefault("LOGIN_FAILURE_WINDOW_S", 300)
 app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
@@ -55,7 +56,7 @@ def security_guard_middleware():
     if (
         not app.config["GUARD_LOGGING_ENABLED"]
         or request.path == "/health"
-        or request.path in ("/login", "/logout")
+        or request.path in ("/login", "/logout", "/setup")
         or request.path.startswith("/static/")
     ):
         return None

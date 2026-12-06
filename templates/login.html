@@ -2,11 +2,20 @@
 {% block title %}CyberShield — Sign in{% endblock %}
 {% block content %}
 <section class="panel login-panel">
-  <h1>Sign in with Windows</h1>
+  <h1>Sign in to CyberShield</h1>
+  {% if local_login_available %}
   <p class="muted">
-    CyberShield asks Windows to check your account. Your password is never stored
-    by the dashboard and is not written to the database or logs.
+    Use the CyberShield local account. Its password is checked against a salted
+    PBKDF2-SHA256 hash stored only on this machine; the plain password is never
+    stored.
   </p>
+  {% else %}
+  <p class="muted">
+    Windows verifies local Windows accounts through LogonUserW, and CyberShield
+    stores no password. Microsoft-account sign-ins are checked online by Windows,
+    which LogonUserW cannot do — create the local password below instead.
+  </p>
+  {% endif %}
 
   <form method="post" class="login-form">
     {{ form.hidden_tag() }}
@@ -39,5 +48,13 @@
 
     {{ form.submit(class="button") }}
   </form>
+
+  {% if not local_login_available %}
+  <p class="muted login-hint">
+    <a href="{{ url_for('auth.setup') }}">First-time setup: create a CyberShield
+    local password</a> — needed when your Windows account uses a Microsoft
+    account (email) sign-in. The password is stored only as a salted hash.
+  </p>
+  {% endif %}
 </section>
 {% endblock %}

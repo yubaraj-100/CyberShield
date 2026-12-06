@@ -1,29 +1,36 @@
-"""Windows-backed login for the local CyberShield dashboard.
+"""Login for the local CyberShield dashboard.
 
-The dashboard never stores a password hash of its own. Windows validates the
-account through LogonUserW (see auth_windows.py), and the resulting account name
-is held in Flask's signed, HttpOnly session cookie.
+Two local-only paths are supported:
 
-The only state kept here is a short in-memory failure counter per client, so a
+* **Windows** — ``LogonUserW`` verifies a local Windows account. This is the
+  default and stores no password or hash.
+* **Local credential** — for Microsoft-account machines, where ``LogonUserW``
+  cannot check the online password. The password is stored only as a salted
+  PBKDF2-SHA256 hash (see auth_local.py).
+
+Only the account name is held in Flask's signed, HttpOnly session cookie. The
+only other state here is a short in-memory failure counter per client, so a
 local user cannot try unlimited passwords without waiting.
 """
+import ipaddress
 import threading
 import time
 from collections import defaultdict, deque
 from urllib.parse import urlsplit
 
 from flask import (
-    Blueprint, current_app, flash, jsonify, redirect, render_template, request,
-    session, url_for,
+    Blueprint, abort, current_app, flash, jsonify, redirect, render_template,
+    request, session, url_for,
 )
 
+import auth_local
 import auth_windows
-from forms import LogoutForm, WindowsLoginForm
+from forms import LocalSetupForm, LogoutForm, WindowsLoginForm
 
 auth_bp = Blueprint("auth", __name__)
 
 # Endpoints that never require a login. Static files are needed by the login page.
-PUBLIC_ENDPOINTS = {"auth.login", "health_check", "static"}
+PUBLIC_ENDPOINTS = {"auth.login", "auth.setup", "health_check", "static"}
 _LOGIN_FAILURES = defaultdict(deque)
 _FAILURES_LOCK = threading.Lock()
 
@@ -74,6 +81,20 @@ def _clear_failures():
         _LOGIN_FAILURES.pop(_client_key(), None)
 
 
+def _is_loopback_request():
+    """Setup is only offered to the machine itself, never a forwarded client."""
+    address = request.remote_addr
+    if not address:
+        return False
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
 def safe_next_url(target):
     """Only allow a local relative path, so login cannot become an open redirect."""
     if not target:
@@ -104,9 +125,17 @@ def login():
                 "Too many failed attempts. Wait a few minutes and try again."
             )
         else:
-            ok, canonical, error = auth_windows.verify_windows_credentials(
+            result = auth_local.verify_local_credentials(
                 form.username.data, form.password.data
             )
+            if result is None:
+                # No local credential has been created, so Windows is the only
+                # verifier. Local Windows accounts work; Microsoft-account
+                # passwords cannot be checked by LogonUserW.
+                result = auth_windows.verify_windows_credentials(
+                    form.username.data, form.password.data
+                )
+            ok, canonical, error = result
             if ok:
                 session.clear()
                 session["windows_user"] = canonical
@@ -118,12 +147,53 @@ def login():
                     or url_for("dashboard.index")
                 )
             _record_failure()
-            form.password.errors.append(
-                error or "Invalid Windows username or password."
-            )
+            form.password.errors.append(error or "Invalid username or password.")
 
     return render_template(
         "login.html",
+        form=form,
+        suggested_user=auth_windows.current_windows_user(),
+        local_login_available=auth_local.has_local_credential(),
+    )
+
+
+@auth_bp.route("/setup", methods=["GET", "POST"])
+def setup():
+    """One-time creation of the hashed local fallback credential.
+
+    It only exists while no local credential is configured and only accepts
+    requests from the loopback interface. Once created it returns 404, so it
+    cannot be used to add a second account later.
+    """
+    if current_user():
+        return redirect(url_for("dashboard.index"))
+    if not current_app.config.get("AUTH_SETUP_ALLOWED", True):
+        abort(404)
+    if auth_local.has_local_credential():
+        abort(404)
+    if not _is_loopback_request():
+        abort(403)
+
+    form = LocalSetupForm()
+    if request.method == "GET" and not form.username.data:
+        form.username.data = auth_windows.current_windows_user()
+
+    if form.validate_on_submit():
+        try:
+            canonical = auth_local.set_local_password(
+                form.username.data, form.new_password.data
+            )
+        except ValueError as exc:
+            form.new_password.errors.append(str(exc))
+        else:
+            flash(
+                f"Local password created for {canonical}. Sign in with it now.",
+                "success",
+            )
+            return redirect(url_for("auth.login"))
+
+    return render_template(
+        "setup.html",
         form=form,
         suggested_user=auth_windows.current_windows_user(),
     )

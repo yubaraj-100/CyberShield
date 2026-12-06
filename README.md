@@ -23,10 +23,10 @@ paid service is needed, and the dashboard listens on `127.0.0.1` only.
 - File count / size / depth limits; symlinks and virtual environments are skipped
 - Finding fingerprints, status history, remediation notes and rescan comparison
 - Offline Flask dashboard with Jinja templates, local CSS and CSRF-protected forms
-- Windows-account login for the dashboard and REST API: Windows verifies the password through `LogonUserW`; **no password or password hash is stored by CyberShield**
+- Login for the dashboard and REST API: Windows verifies local accounts through `LogonUserW`; Microsoft-account machines use a one-time local password stored only as a salted PBKDF2-SHA256 hash
 - Guard reverse proxy (aiohttp) with detection rules, per-IP rate limiting, security headers, and unchanged forwarding of encoded URLs
 - Two-level Shield Breaker with automatic half-open recovery, manual trip/reset and allowlist
-- 105 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
+- 112 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
 - End-to-end verified with real processes: 36 Guard checks and 13 Audit checks passed
 - Scanners receive an explicit safe file list: symlinks, junctions and paths resolving outside the project are never read
 - Dashboard state changes are synchronized with a running Guard; `Retry-After` shows the remaining cooldown
@@ -49,16 +49,18 @@ Python 3.14.0 is the development version. All packages are free and open source.
 
 ---
 
-## 1. Signing in with your Windows account
+## 1. Signing in
 
 ```bat
 python app.py
 ```
 
-Open **http://127.0.0.1:5000**. CyberShield asks for a Windows account before it
-shows any project, scan, finding or Guard page.
+Open **http://127.0.0.1:5000**. CyberShield asks for an account before it shows
+any project, scan, finding or Guard page.
 
-- **Username** is your local Windows account, for example `DESKTOP-ABC\student`,
+### Local and domain Windows accounts
+
+- **Username** is the Windows account, for example `DESKTOP-ABC\student`,
   `DOMAIN\student`, or `student@example.com`.
 - **Password** is the real Windows password. Windows checks it with the local
   `LogonUserW` API. The password is not written to the database, logs or the
@@ -67,15 +69,37 @@ shows any project, scan, finding or Guard page.
 - After 5 failed attempts from one client in 5 minutes, further attempts wait
   for the window to expire. The counter is in memory and resets on restart.
 
-No password hash is stored because no password is stored at all: Windows remains
-the only place the credential is checked. This is stronger than keeping a local
-hash, and it means CyberShield cannot leak a password database. The Windows API
-path is smoke-tested with a deliberately nonexistent account; the tests never
-ask for or use a real account password.
+### Microsoft-account machines (first-time local password)
+
+`LogonUserW` only checks the local Windows password database. On a machine that
+signs in with a Microsoft account, Windows checks the password online through
+WAM, so `LogonUserW` rejects the correct password with "invalid credentials".
+
+For those machines CyberShield offers a **one-time local password**:
+
+1. The login page shows **First-time setup: create a CyberShield local password**.
+2. Use the Windows account name shown (for example `DESKTOP-ABC\student`), and
+   choose a local password of at least 12 characters.
+3. Sign in with that local password from then on.
+
+Only a salted **PBKDF2-SHA256** hash is stored (600,000 iterations, 16-byte
+random salt). The plain password is never stored. The `/setup` page accepts only
+loopback requests and returns 404 after the first credential exists. It never
+replaces Windows passwords.
+
+Manage or recover the local credential from a terminal:
+
+```bat
+python manage_auth.py show
+python manage_auth.py set-password
+python manage_auth.py clear
+```
+
+Passwords are typed at a hidden prompt, never passed on the command line.
 
 > **Windows Hello PIN and fingerprint are not the account password.** `LogonUserW`
-> needs the actual password. Some managed or Microsoft-account-only sign-ins may
-> not accept it; use a local or domain account that can log on interactively.
+> needs the actual password, and it cannot validate Microsoft-account online
+> sign-ins at all. That is exactly why the hashed local fallback exists.
 >
 > For a stable cookie signing key across restarts, set
 > `CYBERSHIELD_SECRET_KEY` before starting the app. Without it a fresh random
@@ -193,11 +217,16 @@ requests already in progress are allowed to finish, and rejected requests are
 - Static scanning cannot find every vulnerability, runtime attack or
   business-logic flaw. Findings are evidence that needs interpretation, not proof.
 - Scan only projects you own or have permission to scan.
-- The login gate proves the Windows password to this machine; it is not a
-  multi-user permission system. Every signed-in user sees the same local data.
-  It also cannot protect a machine where the attacker already has your Windows
-  session or can set environment variables, because that is full local control.
-- Windows Hello PINs are not accepted by `LogonUserW`. Use the account password.
+- The login gate proves a credential to this machine; it is not a multi-user
+  permission system. Every signed-in user sees the same local data. It cannot
+  protect a machine where the attacker already has your Windows session or can
+  set environment variables, because that is full local control.
+- Windows Hello PINs are not accepted by `LogonUserW`. Microsoft-account
+  passwords cannot be verified offline by `LogonUserW`; use the hashed local
+  fallback.
+- The local password hash protects against casual database disclosure, but it
+  cannot stop an attacker who can write to the machine or replace the app. The
+  PBKDF2 work factor slows guessing; it is not a hardware security boundary.
 - The failed-login counter is in memory, so a restart clears it. This is
   acceptable for a single-user local dashboard, not for an internet service.
 
@@ -207,8 +236,10 @@ requests already in progress are allowed to finish, and rejected requests are
 
 ```text
 app.py             REST API, Flask app, request logging
-auth.py            login/logout routes, session guard, failure rate limit
-auth_windows.py    LogonUserW wrapper (Windows verifies the password)
+auth.py            login/setup/logout routes, session guard, failure rate limit
+auth_windows.py    LogonUserW wrapper (Windows verifies local account passwords)
+auth_local.py      salted PBKDF2-SHA256 fallback for Microsoft-account machines
+manage_auth.py     CLI to show, set or clear the local credential
 dashboard.py       browser routes
 services.py        shared project/scan actions
 db.py schema.sql   SQLite connection and tables
@@ -229,7 +260,7 @@ tests/             pytest suite (isolated temporary database per test)
 
 ## Suggested demo order (10 minutes)
 
-1. Sign in with the Windows account and show that the dashboard is closed before login.
+1. Show that the dashboard is closed before login, then sign in (Windows account or the hashed local password created on first run).
 2. Show the dashboard and a completed scan with a secret and a Bandit finding.
 3. Show a finding's status history and the Markdown report.
 4. Start the demo app and Guard.

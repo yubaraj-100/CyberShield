@@ -107,6 +107,13 @@ CREATE TABLE IF NOT EXISTS breaker_events (
 );
 CREATE INDEX IF NOT EXISTS idx_breaker_events_time ON breaker_events(project_id, occurred_at);
 
+CREATE TABLE IF NOT EXISTS local_credentials (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    username      TEXT NOT NULL CHECK (length(username) BETWEEN 1 AND 200),
+    password_hash TEXT NOT NULL,
+    updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
 CREATE TABLE IF NOT EXISTS blocked_ips (
     id         INTEGER PRIMARY KEY,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

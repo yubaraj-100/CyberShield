@@ -21,7 +21,7 @@
         <a href="{{ url_for('health_check') }}">Health</a>
       </nav>
       <div class="account-box">
-        <span class="account-name" title="Signed-in Windows account">
+        <span class="account-name" title="Signed-in account">
           {{ current_windows_user }}
         </span>
         <form method="post" action="{{ url_for('auth.logout') }}" class="logout-form">
