@@ -3,9 +3,11 @@ import logging
 import os
 import secrets
 import sqlite3
+from datetime import timedelta
 
 from flask import Flask, g, jsonify, request
 
+from auth import auth_bp, require_login
 from db import get_db_connection, init_db
 from services import ServiceError, register_project, start_scan
 
@@ -13,11 +15,24 @@ logger = logging.getLogger("cybershield")
 
 app = Flask(__name__)
 app.config.setdefault("GUARD_LOGGING_ENABLED", True)
+app.config.setdefault("AUTH_REQUIRED", True)
+app.config.setdefault("LOGIN_MAX_FAILURES", 5)
+app.config.setdefault("LOGIN_FAILURE_WINDOW_S", 300)
+app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
+app.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 # CSRF needs a secret key. In production set CYBERSHIELD_SECRET_KEY so the key
 # survives a restart; otherwise a fresh local key is generated each run.
 app.config["SECRET_KEY"] = os.environ.get("CYBERSHIELD_SECRET_KEY") or secrets.token_hex(32)
 app.config["WTF_CSRF_ENABLED"] = True
 app.config["WTF_CSRF_TIME_LIMIT"] = None  # a long local demo must not expire mid-use
+
+# Explicit, local-only escape hatch for scripted API use. The login gate is on
+# by default; anyone who can set environment variables on this machine can
+# already read the database directly, so this does not widen the real trust
+# boundary. It is documented in the README and never enabled automatically.
+if os.environ.get("CYBERSHIELD_AUTH_DISABLED") == "1":
+    app.config["AUTH_REQUIRED"] = False
 
 
 def get_db():
@@ -37,7 +52,12 @@ def close_db(exc):
 @app.before_request
 def security_guard_middleware():
     """Log API requests to guard_events. A logging failure never blocks the request."""
-    if not app.config["GUARD_LOGGING_ENABLED"] or request.path == "/health":
+    if (
+        not app.config["GUARD_LOGGING_ENABLED"]
+        or request.path == "/health"
+        or request.path in ("/login", "/logout")
+        or request.path.startswith("/static/")
+    ):
         return None
 
     project_id = None
@@ -65,6 +85,23 @@ def security_guard_middleware():
     except sqlite3.Error:
         logger.exception("Guard logging failed")
     return None
+
+
+@app.after_request
+def add_security_headers(response):
+    """Defence in depth for the login page, dashboard and API."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "object-src 'none'; base-uri 'self'; form-action 'self'; "
+        "frame-ancestors 'none'",
+    )
+    if not request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/health", methods=["GET"])
@@ -114,11 +151,13 @@ def get_findings(scan_id):
     return jsonify({"scan_id": scan_id, "findings": [dict(r) for r in rows]}), 200
 
 
-# The dashboard is registered after the helpers above exist, and uses the same
-# services and database connection helper.
+# Auth and dashboard are registered after the helpers above exist, and use the
+# same services and database connection helper.
+app.register_blueprint(auth_bp)
 from dashboard import dashboard_bp  # noqa: E402  (avoids a circular import)
 
 app.register_blueprint(dashboard_bp)
+app.before_request(require_login)
 
 
 if __name__ == "__main__":

@@ -169,11 +169,31 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 }
 .flashes { margin-bottom: 18px; }
 .flash { padding: 10px 14px; border-radius: 6px; margin-bottom: 8px; }
+
+.account-box { display: flex; align-items: center; gap: 10px; }
+.account-name {
+  color: var(--muted);
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.8rem;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.logout-form { margin: 0; }
+.logout-form .button { margin: 0; }
+.login-panel { max-width: 560px; margin: 24px auto; }
+.login-form { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+.login-form label { display: flex; flex-direction: column; gap: 6px; }
+.login-hint { margin: 6px 0 2px; font-size: 0.9rem; }
 .flash-success { background: #14532d; color: #bbf7d0; }
 .flash-info { background: #134e4a; color: #99f6e4; }
 .flash-error { background: #7f1d1d; color: #fecaca; }
 
 @media (max-width: 700px) {
+  .header-inner { flex-wrap: wrap; padding: 10px 0; }
+  nav { order: 3; width: 100%; flex-wrap: wrap; }
+  .account-name { max-width: 150px; }
   .form-grid { grid-template-columns: 1fr; }
   .form-grid .wide { grid-column: auto; }
   .details { grid-template-columns: 1fr; gap: 2px; }

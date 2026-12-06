@@ -23,9 +23,10 @@ paid service is needed, and the dashboard listens on `127.0.0.1` only.
 - File count / size / depth limits; symlinks and virtual environments are skipped
 - Finding fingerprints, status history, remediation notes and rescan comparison
 - Offline Flask dashboard with Jinja templates, local CSS and CSRF-protected forms
+- Windows-account login for the dashboard and REST API: Windows verifies the password through `LogonUserW`; **no password or password hash is stored by CyberShield**
 - Guard reverse proxy (aiohttp) with detection rules, per-IP rate limiting, security headers, and unchanged forwarding of encoded URLs
 - Two-level Shield Breaker with automatic half-open recovery, manual trip/reset and allowlist
-- 86 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
+- 105 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
 - End-to-end verified with real processes: 36 Guard checks and 13 Audit checks passed
 - Scanners receive an explicit safe file list: symlinks, junctions and paths resolving outside the project are never read
 - Dashboard state changes are synchronized with a running Guard; `Retry-After` shows the remaining cooldown
@@ -48,13 +49,48 @@ Python 3.14.0 is the development version. All packages are free and open source.
 
 ---
 
-## 1. Using the Audit dashboard
+## 1. Signing in with your Windows account
 
 ```bat
 python app.py
 ```
 
-Open **http://127.0.0.1:5000**.
+Open **http://127.0.0.1:5000**. CyberShield asks for a Windows account before it
+shows any project, scan, finding or Guard page.
+
+- **Username** is your local Windows account, for example `DESKTOP-ABC\student`,
+  `DOMAIN\student`, or `student@example.com`.
+- **Password** is the real Windows password. Windows checks it with the local
+  `LogonUserW` API. The password is not written to the database, logs or the
+  session; only the account name is kept in a signed, HttpOnly session cookie.
+- The session lasts up to 8 hours. Use **Sign out** in the header to end it.
+- After 5 failed attempts from one client in 5 minutes, further attempts wait
+  for the window to expire. The counter is in memory and resets on restart.
+
+No password hash is stored because no password is stored at all: Windows remains
+the only place the credential is checked. This is stronger than keeping a local
+hash, and it means CyberShield cannot leak a password database. The Windows API
+path is smoke-tested with a deliberately nonexistent account; the tests never
+ask for or use a real account password.
+
+> **Windows Hello PIN and fingerprint are not the account password.** `LogonUserW`
+> needs the actual password. Some managed or Microsoft-account-only sign-ins may
+> not accept it; use a local or domain account that can log on interactively.
+>
+> For a stable cookie signing key across restarts, set
+> `CYBERSHIELD_SECRET_KEY` before starting the app. Without it a fresh random
+> key is generated each run, which simply signs everyone out after a restart.
+
+The REST API uses the same login session. For local scripts, either sign in in a
+browser first, or start the app with the explicit escape hatch below. Leave it
+unset for the demo; it is for single-user local automation only.
+
+```bat
+set CYBERSHIELD_AUTH_DISABLED=1
+python app.py
+```
+
+## 2. Using the Audit dashboard
 
 1. Go to **Projects → Add a project**.
 2. Enter a name and the **full path** of a folder you own.
@@ -64,7 +100,7 @@ Open **http://127.0.0.1:5000**.
 6. Use **Compare recent scans** to see new, fixed and persisting findings.
 7. Download a Markdown report from the scan page.
 
-The REST API is still available:
+With authentication disabled, the REST API can be called directly:
 
 ```bat
 curl -X POST http://127.0.0.1:5000/api/projects -H "Content-Type: application/json" ^
@@ -80,7 +116,7 @@ allow the dependency scanner to use the internet. Browser users can tick the
 
 ---
 
-## 2. Running Guard and the Shield Breaker
+## 3. Running Guard and the Shield Breaker
 
 Guard protects **one registered project per process**.
 
@@ -157,6 +193,13 @@ requests already in progress are allowed to finish, and rejected requests are
 - Static scanning cannot find every vulnerability, runtime attack or
   business-logic flaw. Findings are evidence that needs interpretation, not proof.
 - Scan only projects you own or have permission to scan.
+- The login gate proves the Windows password to this machine; it is not a
+  multi-user permission system. Every signed-in user sees the same local data.
+  It also cannot protect a machine where the attacker already has your Windows
+  session or can set environment variables, because that is full local control.
+- Windows Hello PINs are not accepted by `LogonUserW`. Use the account password.
+- The failed-login counter is in memory, so a restart clears it. This is
+  acceptable for a single-user local dashboard, not for an internet service.
 
 ---
 
@@ -164,6 +207,8 @@ requests already in progress are allowed to finish, and rejected requests are
 
 ```text
 app.py             REST API, Flask app, request logging
+auth.py            login/logout routes, session guard, failure rate limit
+auth_windows.py    LogonUserW wrapper (Windows verifies the password)
 dashboard.py       browser routes
 services.py        shared project/scan actions
 db.py schema.sql   SQLite connection and tables
@@ -184,12 +229,13 @@ tests/             pytest suite (isolated temporary database per test)
 
 ## Suggested demo order (10 minutes)
 
-1. Show the dashboard and a completed scan with a secret and a Bandit finding.
-2. Show a finding's status history and the Markdown report.
-3. Start the demo app and Guard.
-4. Run the attack simulator in **detect** mode; show the Events page.
-5. Switch to **block** mode in the Guard page; rerun the burst test.
-6. Show the `429` blocks and `503` breaker page, then use **Manual reset**.
+1. Sign in with the Windows account and show that the dashboard is closed before login.
+2. Show the dashboard and a completed scan with a secret and a Bandit finding.
+3. Show a finding's status history and the Markdown report.
+4. Start the demo app and Guard.
+5. Run the attack simulator in **detect** mode; show the Events page.
+6. Switch to **block** mode in the Guard page; rerun the burst test.
+7. Show the `429` blocks and `503` breaker page, then use **Manual reset**.
 
 ## Future scope
 

@@ -1,10 +1,24 @@
 """Flask-WTF forms. Every browser form is CSRF-protected."""
 from flask_wtf import FlaskForm
 from wtforms import (
-    BooleanField, HiddenField, IntegerField, SelectField, StringField,
-    SubmitField, TextAreaField,
+    BooleanField, HiddenField, IntegerField, PasswordField, SelectField,
+    StringField, SubmitField, TextAreaField,
 )
 from wtforms.validators import DataRequired, Length, NumberRange, Optional
+
+
+class WindowsLoginForm(FlaskForm):
+    username = StringField(
+        "Windows username", validators=[DataRequired(), Length(max=200)]
+    )
+    password = PasswordField(
+        "Windows password", validators=[DataRequired(), Length(max=500)]
+    )
+    submit = SubmitField("Sign in with Windows")
+
+
+class LogoutForm(FlaskForm):
+    submit = SubmitField("Sign out")
 
 
 class ProjectForm(FlaskForm):

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}CyberShield — Sign in{% endblock %}
+{% block content %}
+<section class="panel login-panel">
+  <h1>Sign in with Windows</h1>
+  <p class="muted">
+    CyberShield asks Windows to check your account. Your password is never stored
+    by the dashboard and is not written to the database or logs.
+  </p>
+
+  <form method="post" class="login-form">
+    {{ form.hidden_tag() }}
+    {% if form.csrf_token is defined %}
+      {% for error in form.csrf_token.errors %}
+        <span class="field-error">{{ error }}</span>
+      {% endfor %}
+    {% endif %}
+
+    <label for="{{ form.username.id }}">
+      {{ form.username.label.text }}
+      {{ form.username(autocomplete="username", spellcheck="false") }}
+    </label>
+    {% for error in form.username.errors %}
+      <span class="field-error">{{ error }}</span>
+    {% endfor %}
+
+    <label for="{{ form.password.id }}">
+      {{ form.password.label.text }}
+      {{ form.password(autocomplete="current-password") }}
+    </label>
+    {% for error in form.password.errors %}
+      <span class="field-error">{{ error }}</span>
+    {% endfor %}
+
+    <p class="muted login-hint">
+      This machine is currently signed in as
+      <strong>{{ suggested_user }}</strong>.
+    </p>
+
+    {{ form.submit(class="button") }}
+  </form>
+</section>
+{% endblock %}

@@ -9,16 +9,27 @@
 <body>
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand" href="{{ url_for('dashboard.index') }}">
+      <a class="brand" href="{{ url_for('dashboard.index') if current_windows_user else url_for('auth.login') }}">
         <span class="brand-mark">CS</span>
         <span>CyberShield</span>
       </a>
+      {% if current_windows_user %}
       <nav>
         <a href="{{ url_for('dashboard.projects') }}">Projects</a>
         <a href="{{ url_for('dashboard.guard_index') }}">Guard</a>
         <a href="{{ url_for('dashboard.events') }}">Events</a>
         <a href="{{ url_for('health_check') }}">Health</a>
       </nav>
+      <div class="account-box">
+        <span class="account-name" title="Signed-in Windows account">
+          {{ current_windows_user }}
+        </span>
+        <form method="post" action="{{ url_for('auth.logout') }}" class="logout-form">
+          {{ logout_form.hidden_tag() }}
+          {{ logout_form.submit(class="button button-small") }}
+        </form>
+      </div>
+      {% endif %}
     </div>
   </header>
 

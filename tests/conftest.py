@@ -1,5 +1,6 @@
 import pytest
 
+import app as app_module
 import db
 
 
@@ -9,6 +10,9 @@ def isolated_database(tmp_path_factory, monkeypatch):
     db_dir = tmp_path_factory.mktemp("db")
     monkeypatch.setattr(db, "DB_PATH", db_dir / "test.db")
     db.init_db()
+    # Most tests exercise dashboard behaviour, not the login gate. Auth tests
+    # turn this back on explicitly.
+    monkeypatch.setitem(app_module.app.config, "AUTH_REQUIRED", False)
     yield
 
 
