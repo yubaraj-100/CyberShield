@@ -18,10 +18,29 @@ def _register(client, name, path):
     return client.post("/api/projects", json={"name": name, "root_path": str(path)})
 
 
-def test_health_check(client):
+def test_health_check(client, monkeypatch):
+    monkeypatch.setitem(app.config, "AUTH_REQUIRED", True)
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.get_json()["status"] == "healthy"
+    payload = response.get_json()
+    assert payload["status"] in {"healthy", "degraded"}
+    assert payload["database"]["ok"] is True
+    assert payload["checks"]
+
+
+def test_health_page_and_forced_json(client, monkeypatch):
+    monkeypatch.setitem(app.config, "AUTH_REQUIRED", True)
+    page = client.get("/health", headers={"Accept": "text/html"})
+    assert page.status_code == 200
+    assert page.content_type.startswith("text/html")
+    assert b"System health" in page.data
+    assert b"Database" in page.data
+    assert b"Security controls" in page.data
+
+    payload = client.get("/health?format=json")
+    assert payload.is_json
+    assert payload.get_json()["status"] in {"healthy", "degraded"}
+    assert payload.get_json()["database"]["ok"] is True
 
 
 def test_project_and_scan_workflow(client, sample_project):

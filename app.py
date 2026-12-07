@@ -5,10 +5,11 @@ import secrets
 import sqlite3
 from datetime import timedelta
 
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, render_template, request
 
 from auth import auth_bp, require_login
 from db import get_db_connection, init_db
+from health import collect_health
 from services import ServiceError, register_project, start_scan
 
 logger = logging.getLogger("cybershield")
@@ -107,8 +108,21 @@ def add_security_headers(response):
 
 @app.route("/health", methods=["GET"])
 def health_check():
-    """Local health check endpoint for CyberShield."""
-    return jsonify({"status": "healthy", "tool": "CyberShield"}), 200
+    """Health status for scripts (JSON) and people (HTML page).
+
+    A browser sends ``Accept: text/html`` and gets the status page. Scripts
+    without that header, or any request with ``?format=json``, get JSON.
+    """
+    report = collect_health()
+    wants_html = request.args.get("format") != "json" and (
+        request.args.get("format") == "html"
+        or request.accept_mimetypes["text/html"]
+        > request.accept_mimetypes["application/json"]
+    )
+    status_code = 503 if report["status"] == "fault" else 200
+    if wants_html:
+        return render_template("health.html", health=report), status_code
+    return jsonify(report), status_code
 
 
 @app.route("/api/projects", methods=["POST"])

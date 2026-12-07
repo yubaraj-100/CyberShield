@@ -23,10 +23,11 @@ paid service is needed, and the dashboard listens on `127.0.0.1` only.
 - File count / size / depth limits; symlinks and virtual environments are skipped
 - Finding fingerprints, status history, remediation notes and rescan comparison
 - Offline Flask dashboard with Jinja templates, local CSS and CSRF-protected forms
+- Read-only health page (database, disk, login, CSRF and debug checks); `/health?format=json` for scripts
 - Login for the dashboard and REST API: Windows verifies local accounts through `LogonUserW`; Microsoft-account machines use a one-time local password stored only as a salted PBKDF2-SHA256 hash
 - Guard reverse proxy (aiohttp) with detection rules, per-IP rate limiting, security headers, and unchanged forwarding of encoded URLs
 - Two-level Shield Breaker with automatic half-open recovery, manual trip/reset and allowlist
-- 112 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
+- 114 passing tests + 2 environment skips (symlink creation is not allowed on some Windows accounts)
 - End-to-end verified with real processes: 36 Guard checks and 13 Audit checks passed
 - Scanners receive an explicit safe file list: symlinks, junctions and paths resolving outside the project are never read
 - Dashboard state changes are synchronized with a running Guard; `Retry-After` shows the remaining cooldown
@@ -114,7 +115,23 @@ set CYBERSHIELD_AUTH_DISABLED=1
 python app.py
 ```
 
-## 2. Using the Audit dashboard
+## 2. Health checks
+
+Open **http://127.0.0.1:5000/health** while the dashboard is running. The page
+shows read-only checks for the SQLite database, free disk space, login gate,
+CSRF protection, Guard request logging and debug mode, plus uptime, database
+size and recent Guard activity.
+
+Scripts and monitors can request JSON instead:
+
+```bat
+curl http://127.0.0.1:5000/health?format=json
+```
+
+A database fault returns HTTP 503; a configuration warning leaves the page
+running and marks the overall status `degraded`.
+
+## 3. Using the Audit dashboard
 
 1. Go to **Projects → Add a project**.
 2. Enter a name and the **full path** of a folder you own.
@@ -140,7 +157,7 @@ allow the dependency scanner to use the internet. Browser users can tick the
 
 ---
 
-## 3. Running Guard and the Shield Breaker
+## 4. Running Guard and the Shield Breaker
 
 Guard protects **one registered project per process**.
 
@@ -240,6 +257,7 @@ auth.py            login/setup/logout routes, session guard, failure rate limit
 auth_windows.py    LogonUserW wrapper (Windows verifies local account passwords)
 auth_local.py      salted PBKDF2-SHA256 fallback for Microsoft-account machines
 manage_auth.py     CLI to show, set or clear the local credential
+health.py          read-only database, disk and security checks
 dashboard.py       browser routes
 services.py        shared project/scan actions
 db.py schema.sql   SQLite connection and tables

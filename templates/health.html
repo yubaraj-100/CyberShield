@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}System health · CyberShield{% endblock %}
+{% block content %}
+<section class="panel threat-hero">
+  <p class="kicker">// local diagnostics // read-only checks</p>
+  <div class="threat-hero-head">
+    <div>
+      <h1>System health
+        <span class="badge badge-{{ 'completed' if health.status == 'healthy' else 'medium' if health.status == 'degraded' else 'failed' }}">
+          {{ health.status }}
+        </span>
+      </h1>
+      <p class="muted">
+        Database, storage and security controls on this machine. Nothing is uploaded.
+        Last checked {{ health.generated_at }}.
+      </p>
+    </div>
+    <div class="account-box">
+      <a class="button button-small" href="{{ url_for('health_check') }}">Refresh</a>
+      <a class="button button-small" href="{{ url_for('health_check', format='json') }}">JSON</a>
+    </div>
+  </div>
+
+  <div class="hud-grid">
+    <div class="hud-cell">
+      <span class="hud-label">Overall</span>
+      <span class="hud-value {{ 'state-closed' if health.status == 'healthy' else 'state-half_open' if health.status == 'degraded' else 'state-open' }}">
+        {{ health.status }}
+      </span>
+    </div>
+    <div class="hud-cell">
+      <span class="hud-label">Uptime</span>
+      <span class="hud-value">{{ health.uptime }}</span>
+    </div>
+    <div class="hud-cell">
+      <span class="hud-label">Database</span>
+      <span class="hud-value">{{ health.database.size }}</span>
+    </div>
+    <div class="hud-cell">
+      <span class="hud-label">Guard events / 24h</span>
+      <span class="hud-value">{{ health.database.events_24h }}</span>
+    </div>
+  </div>
+
+  <div class="threat-banner threat-{{ 'critical' if health.status == 'fault' else 'medium' if health.status == 'degraded' else 'quiet' }}">
+    <span class="threat-banner-icon" aria-hidden="true">!</span>
+    <div>
+      {% if health.status == 'healthy' %}
+      <strong>ALL LOCAL CHECKS PASSED</strong>
+      <span>The database is readable and the security controls are in their safe state.</span>
+      {% elif health.status == 'degraded' %}
+      <strong>ATTENTION REQUIRED</strong>
+      <span>At least one local check needs review. The dashboard is still running.</span>
+      {% else %}
+      <strong>LOCAL FAULT DETECTED</strong>
+      <span>A required check failed. Review the checks below before relying on this data.</span>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Checks</h2>
+    <span class="muted">{{ health.checks|length }} checks</span>
+  </div>
+  <table>
+    <thead><tr><th>Check</th><th>State</th><th>Detail</th></tr></thead>
+    <tbody>
+      {% for item in health.checks %}
+      <tr>
+        <td class="event-signal"><strong>{{ item.name }}</strong></td>
+        <td>
+          <span class="badge badge-{{ 'completed' if item.status == 'pass' else 'medium' if item.status == 'warn' else 'failed' }}">
+            {{ item.status }}
+          </span>
+        </td>
+        <td>{{ item.detail }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<div class="dashboard-grid">
+  <section class="panel">
+    <h2>System</h2>
+    <dl class="details">
+      <dt>Uptime</dt><dd>{{ health.uptime }}</dd>
+      <dt>Python</dt><dd>{{ health.system.python }}</dd>
+      <dt>Platform</dt><dd>{{ health.system.platform }}</dd>
+      <dt>Process</dt><dd>PID {{ health.system.pid }}</dd>
+      <dt>Database mode</dt><dd>{{ health.database.mode }}</dd>
+      <dt>Tables</dt><dd>{{ health.database.tables }}</dd>
+      <dt>Findings stored</dt><dd>{{ health.database.findings }}</dd>
+      <dt>Guard events</dt><dd>{{ health.database.events }}</dd>
+      <dt>Last guard event</dt><dd>{{ health.database.last_event }}</dd>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Security controls</h2>
+    <dl class="details">
+      <dt>Login gate</dt>
+      <dd><span class="badge badge-{{ 'completed' if health.security.auth_required else 'medium' }}">{{ 'enabled' if health.security.auth_required else 'disabled' }}</span></dd>
+      <dt>CSRF</dt>
+      <dd><span class="badge badge-{{ 'completed' if health.security.csrf else 'medium' }}">{{ 'enabled' if health.security.csrf else 'disabled' }}</span></dd>
+      <dt>Guard logging</dt>
+      <dd><span class="badge badge-{{ 'completed' if health.security.guard_logging else 'medium' }}">{{ 'enabled' if health.security.guard_logging else 'disabled' }}</span></dd>
+      <dt>Debug mode</dt>
+      <dd><span class="badge badge-{{ 'medium' if health.security.debug else 'completed' }}">{{ 'on' if health.security.debug else 'off' }}</span></dd>
+    </dl>
+    <h3>Storage</h3>
+    <dl class="details">
+      <dt>Free space</dt><dd>{{ health.storage.free }} of {{ health.storage.total }}</dd>
+      <dt>Free percent</dt><dd>{{ health.storage.percent_free }}</dd>
+      <dt>Database size</dt><dd>{{ health.database.size }}</dd>
+    </dl>
+    <h3>Guard activity (24h)</h3>
+    <dl class="details">
+      <dt>All events</dt><dd>{{ health.database.events_24h }}</dd>
+      <dt>Suspicious</dt><dd>{{ health.database.suspicious_24h }}</dd>
+    </dl>
+  </section>
+</div>
+{% endblock %}
