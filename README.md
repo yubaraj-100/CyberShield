@@ -46,7 +46,10 @@ python -m pytest -q
 ```
 
 Python 3.14.0 is the development version. All packages are free and open source.
-`python-docx` is only used to generate the Word report; the app and tests do not import it.
+`python-docx` is only used to generate the Word report and runbook; the app and tests do not import it.
+
+The complete, printer-friendly run guide is **`D:\CyberShield - Run Instructions.docx`**
+(setup, sign-in, scanning, Guard demo, tests, API and troubleshooting).
 
 ---
 
