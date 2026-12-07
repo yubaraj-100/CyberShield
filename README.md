@@ -1,6 +1,6 @@
 # CyberShield
 
-A **local** security auditing and protection platform for AI-generated and independently developed software.
+A **local** security auditing and protection platform for small software projects, including AI-generated code.
 
 CyberShield has two parts:
 
@@ -11,6 +11,9 @@ CyberShield has two parts:
 
 Everything runs on one computer. No source code or secret leaves the machine, no
 paid service is needed, and the dashboard listens on `127.0.0.1` only.
+
+It does **not** contain AI-specific checks yet; the honest limits below say what
+it does and does not cover.
 
 ---
 
@@ -249,6 +252,36 @@ requests already in progress are allowed to finish, and rejected requests are
   PBKDF2 work factor slows guessing; it is not a hardware security boundary.
 - The failed-login counter is in memory, so a restart clears it. This is
   acceptable for a single-user local dashboard, not for an internet service.
+- Guard only protects traffic that reaches it. Bind the protected app to
+  `127.0.0.1` or firewall it; otherwise the backend port is a direct bypass.
+- Guard has no TLS termination. A real deployment needs an HTTPS terminator and
+  a correct `--trusted-proxy` setting. `X-Forwarded-For` is ignored from
+  untrusted peers, but a wrong trust list makes source-IP controls unreliable.
+- Per-IP limits are imperfect: rotating proxies stay under the threshold, while
+  many users behind one NAT address can be blocked together and a legitimate
+  spike can look like an attack.
+- Detection is six regex rules plus scanner-user-agent and long-query checks,
+  reading the first 4 KB of the body. JSON/multipart encoding, split payloads,
+  WebSocket traffic and large bodies can evade it; rules can also be wrong.
+- Rate windows, connection counts and latency samples are in memory in one
+  process. A restart clears them; only settings, breaker state and blocked IPs
+  are persisted. The proxy is not Nginx-class and shares the app's machine.
+- Guard logs rule matches, rate-limit decisions and breaker changes, not every
+  request, but a sustained attack can still make SQLite the write bottleneck.
+- Audit code analysis is Python-only. Bandit ignores JavaScript and TypeScript,
+  though detect-secrets scans all text files. Semgrep is not implemented.
+- Default offline dependency scanning is effectively skipped: pip-audit is
+  opt-in, needs network advisory data and `--no-deps` does not resolve
+  transitive dependencies.
+- Secret scanning covers the working tree, not Git history. There are no
+  AI-specific checks for hallucinated or typosquatted package names.
+- Projects above 2,000 files, 50 MB, 2 MB per file or 12 levels deep are
+  refused, not partly scanned; findings are capped at 5,000 per tool with a note.
+- Authentication is Windows-first, and testing is on Windows with Python 3.14.0
+  only. The PBKDF2 fallback is portable, but other platforms are unverified.
+- Validation is self-referential: 114 tests and the simulator target a demo app
+  written here, on localhost. They show intended behaviour, not real-attack
+  coverage; there are no caught/missed, latency or throughput benchmarks.
 
 ---
 
@@ -291,6 +324,12 @@ tests/             pytest suite (isolated temporary database per test)
 
 ## Future scope
 
-- Nginx in front of Guard for network-level filtering
-- Log monitor and file-integrity monitor (first items to cut if time is short)
-- More configuration checks and a richer reporting format
+- Nginx or Caddy in front of Guard for TLS, HTTP/2 and network-level filtering
+- Independent validation with DVWA or OWASP Juice Shop, sqlmap, nikto and `hey`,
+  reporting caught/missed rules, p50/p95 latency and throughput
+- Shared rate-limit and breaker state (Redis or SQLite) for restarts and workers
+- Batched or sampled Guard event writes
+- Semgrep or another multi-language engine, Git-history secret scanning and an
+  AI-package-name check
+- Log monitor, file-integrity monitor and more configuration checks
+- Role-based permissions if the dashboard is ever shared
